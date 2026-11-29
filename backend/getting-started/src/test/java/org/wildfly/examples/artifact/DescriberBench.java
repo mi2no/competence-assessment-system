@@ -68,12 +68,20 @@ public class DescriberBench {
     record Sample(String name, String assignment, UUID uuid, String structure, List<String> expected) {}
 
     /** A competence found by the search, with its score from each query (null if not in that query's top K). */
-    record Hit(int competenceId, Double descriptionScore, Double descriptionDivScore, Double assignmentRawScore, Double assignmentDescriptionScore, Double assignmentCompetenciesScore) {
+    record Hit(
+            int competenceId,
+            Double descriptionScore, Double descriptionDivScore,
+            Double assignmentRawScore, Double assignmentDescriptionScore,
+            Double assignmentDescriptionDivScore, Double assignmentCompetenciesScore
+    ) {
         double best() {
             return Math.max(
                         Math.max(
                             Math.max(
-                                    descriptionScore == null ? 0 : descriptionScore,
+                                    Math.max(
+                                            descriptionScore == null ? 0 : descriptionScore,
+                                            assignmentDescriptionDivScore == null ? 0 : assignmentDescriptionDivScore
+                                    ),
                                     assignmentRawScore == null ? 0 : assignmentRawScore
                             ),
                             assignmentDescriptionScore == null ? 0 : assignmentDescriptionScore
@@ -313,8 +321,8 @@ public class DescriberBench {
             final List<CompetenceIndexer.Match> fromAssignmentRaw = byAssignment.computeIfAbsent(r.sample().name(),
                     k -> {
                         final String content = String.format("""
-Instruct: Given a description of an assignment, retrieve competencies required to solve it
-Query: %s""",
+Instruct:Given a description of an assignment, retrieve competencies required to solve it
+Query:%s""",
                                 r.sample.assignment);
                         return catalogue.indexer().search(content, topK);
                     });
@@ -323,24 +331,47 @@ Query: %s""",
                     ? List.of()
                     : catalogue.indexer().search(
                             String.format("""
-Instruct: Given a description of an assignment, retrieve competencies required to solve it
-Query: %s""",
+Instruct:Given a description of an assignment, retrieve competencies required to solve it
+Query:%s""",
                                     r.assignmentDescription()), topK);
+
+            final List<CompetenceIndexer.Match> fromAssignmentDescriptionDivided = new ArrayList<>();
+            {
+                final Map<Integer, Double> competenceMap = new HashMap<>();
+                final String[] divided = r.assignmentDescription().split("\\.");
+
+                for (String s : divided) {
+                    if (s.isEmpty()) continue;
+
+                    final List<CompetenceIndexer.Match> matches = catalogue.indexer().search(
+                            String.format("""
+Instruct:Given an observation about an assignment, retrieve entries matching the description
+Query:%s""",
+                                    s), topK);
+
+                    for (CompetenceIndexer.Match m : matches) {
+                        if (competenceMap.containsKey(m.competenceId())) competenceMap.put(m.competenceId(), Math.max(competenceMap.get(m.competenceId()), m.score()));
+                        else competenceMap.put(m.competenceId(), m.score());
+                    }
+                }
+
+                fromAssignmentDescriptionDivided.addAll(competenceMap.entrySet().stream().map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue())).toList());
+            }
 
             final List<CompetenceIndexer.Match> fromAssignmentComp = r.description().startsWith("ERROR:")
                     ? List.of()
                     : catalogue.indexer().search(
                             String.format("""
-Instruct: Given a list of competencies, retrieve competencies that are similar, or are a part of them
-Query: %s""",
+Instruct:Given a list of competencies, retrieve competencies that are similar, or are a part of them
+Query:%s""",
                             r.assignmentComp()), topK);
 
             final List<CompetenceIndexer.Match> fromDescription = r.description().startsWith("ERROR:")
                     ? List.of()
                     : catalogue.indexer().search(
                             String.format("""
-Instruct: Given an observation about a student's program, retrieve competencies demonstrated by it
-Query: %s""",
+Instruct:Given an observation about a student's program, retrieve competencies demonstrated by it
+Query:%s""",
                     r.description()), topK);
 
             final List<CompetenceIndexer.Match> fromDescriptionDivided = new ArrayList<>();
@@ -353,8 +384,8 @@ Query: %s""",
 
                     final List<CompetenceIndexer.Match> matches = catalogue.indexer().search(
                             String.format("""
-Instruct: Given an observation about a student's program, retrieve competencies demonstrated by it
-Query: %s""",
+Instruct:Given an observation about a student's program, retrieve competencies demonstrated by it
+Query:%s""",
                             s), topK);
 
                     for (CompetenceIndexer.Match m : matches) {
@@ -366,7 +397,7 @@ Query: %s""",
                 fromDescriptionDivided.addAll(competenceMap.entrySet().stream().map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue())).toList());
             }
 
-            r.hits().addAll(merge(fromDescription, fromDescriptionDivided, fromAssignmentRaw, fromAssignmentDesc, fromAssignmentComp));
+            r.hits().addAll(merge(fromDescription, fromDescriptionDivided, fromAssignmentRaw, fromAssignmentDesc, fromAssignmentDescriptionDivided, fromAssignmentComp));
 
             System.out.printf("\033[1m\033[32m%n=== %s | %s | run %d ===%n\033[0m", r.model(), r.sample().name(), r.run());
             System.out.println(competenceSummary(r, catalogue.competences()));
@@ -376,17 +407,18 @@ Query: %s""",
 
     static List<Hit> merge(List<CompetenceIndexer.Match> fromDescription, List<CompetenceIndexer.Match> fromDescriptionDiv,
                            List<CompetenceIndexer.Match> fromAssignmentRaw, List<CompetenceIndexer.Match> fromAssignmentDesc,
-                           List<CompetenceIndexer.Match> fromAssignmentComp) {
+                           List<CompetenceIndexer.Match> fromAssignmentDescDiv, List<CompetenceIndexer.Match> fromAssignmentComp) {
         final Map<Integer, Double[]> scores = new LinkedHashMap<>();
 
-        for (var m : fromDescription) scores.computeIfAbsent(m.competenceId(), k -> new Double[5])[0] = m.score();
-        for (var m : fromDescriptionDiv) scores.computeIfAbsent(m.competenceId(), k -> new Double[5])[1] = m.score();
-        for (var m : fromAssignmentRaw) scores.computeIfAbsent(m.competenceId(), k -> new Double[5])[2] = m.score();
-        for (var m : fromAssignmentDesc) scores.computeIfAbsent(m.competenceId(), k -> new Double[5])[3] = m.score();
-        for (var m : fromAssignmentComp) scores.computeIfAbsent(m.competenceId(), k -> new Double[5])[4] = m.score();
+        for (var m : fromDescription) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[0] = m.score();
+        for (var m : fromDescriptionDiv) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[1] = m.score();
+        for (var m : fromAssignmentRaw) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[2] = m.score();
+        for (var m : fromAssignmentDesc) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[3] = m.score();
+        for (var m : fromAssignmentDescDiv) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[4] = m.score();
+        for (var m : fromAssignmentComp) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[5] = m.score();
 
         return scores.entrySet().stream()
-                .map(e -> new Hit(e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2], e.getValue()[3], e.getValue()[4]))
+                .map(e -> new Hit(e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2], e.getValue()[3], e.getValue()[4], e.getValue()[5]))
                 .sorted(Comparator.comparingDouble(Hit::best).reversed())
                 .toList();
     }
@@ -439,13 +471,16 @@ Query: %s""",
 
     /** Markdown table; ✓ marks competences listed in expected.txt. */
     static String competenceTable(Result r, Map<Integer, Competence> competences) {
-        final StringBuilder t = new StringBuilder("| solutionDescription | solutionDescriptionDiv | assignmentRaw | assignmentDesc | assignmentComp | competence |\n|---:|---:|---:|---:|---:|---|\n");
+        final StringBuilder t = new StringBuilder(
+                "| solutionDescription | solutionDescriptionDiv | assignmentRaw | assignmentDesc | assignmentDescDiv | assignmentComp | competence |\n|---:|---:|---:|---:|---:|---:|---|\n"
+        );
         for (Hit h : r.hits()) {
             final Competence c = competences.get(h.competenceId());
             t.append("| ").append(score(h.descriptionScore()))
                     .append(" | ").append(score(h.descriptionDivScore()))
                     .append(" | ").append(score(h.assignmentRawScore()))
                     .append(" | ").append(score(h.assignmentDescriptionScore()))
+                    .append(" | ").append(score(h.assignmentDescriptionDivScore()))
                     .append(" | ").append(score(h.assignmentCompetenciesScore()))
                     .append(" | ").append(isExpected(r.sample(), c) ? "✓ " : "")
                     .append(c == null ? "?" : c.name).append(" (").append(h.competenceId()).append(") |\n");

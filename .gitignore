@@ -42,3 +42,5 @@ application-local.yaml
 /standalone/tmp/
 
 .venv
+
+paper/
