@@ -5,6 +5,7 @@ import dev.langchain4j.invocation.InvocationParameters;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.chat.listener.ChatModelResponseContext;
+import dev.langchain4j.model.chat.request.ResponseFormat;
 import dev.langchain4j.model.ollama.OllamaChatModel;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
@@ -91,8 +92,36 @@ public class DescriberBench {
         }
     }
 
-    record Result(String model, Sample sample, int run, long millis, Stats stats, String description,
-                  String assignmentRaw, String assignmentDescription, String assignmentComp, List<Hit> hits) {}
+    public static class Result {
+        public String model;
+        public Sample sample;
+        public int run;
+        public long millis;
+        public Stats stats;
+        public String description;
+        public String assignmentRaw;
+        public String assignmentDescription;
+        public String assignmentComp;
+        public List<Hit> hits;
+        public Map<Integer, Double> fused;
+        public String extractionResult;
+        public Stats extractionStats;
+
+        public Result(String model, Sample sample, int run, long millis, Stats stats, String description, String assignmentRaw, String assignmentDescription, String assignmentComp, List<Hit> hits, Map<Integer, Double> fused, String extractionResult) {
+            this.model = model;
+            this.sample = sample;
+            this.run = run;
+            this.millis = millis;
+            this.stats = stats;
+            this.description = description;
+            this.assignmentRaw = assignmentRaw;
+            this.assignmentDescription = assignmentDescription;
+            this.assignmentComp = assignmentComp;
+            this.hits = hits;
+            this.fused = fused;
+            this.extractionResult = extractionResult;
+        }
+    }
 
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
@@ -127,11 +156,11 @@ public class DescriberBench {
         for (String model : models) {
             final Stats stats = new Stats();
             final ArtifactDescriber describer = AiServices.builder(ArtifactDescriber.class)
-                    .chatModel(buildModel(config, model, stats, log))
+                    .chatModel(buildModel(config, model, stats, log, false))
                     .tools(tools)
                     .build();
             final AssignmentDescriber assignmentDescriber = AiServices.builder(AssignmentDescriber.class)
-                    .chatModel(buildModel(config, model, stats, log))
+                    .chatModel(buildModel(config, model, stats, log, false))
                     //.tools(tools)
                     .build();
 
@@ -163,7 +192,8 @@ public class DescriberBench {
                     final long millis = System.currentTimeMillis() - start;
 
                     final Result result = new Result(model, sample, run, millis, stats.copy(), description,
-                            sample.assignment(), assignmentDescription, assignmentComp, new ArrayList<>());
+                            sample.assignment(), assignmentDescription, assignmentComp, new ArrayList<>(),
+                            new HashMap<>(), "");
                     results.add(result);
 
                     System.out.println(summary(result, config));
@@ -175,7 +205,37 @@ public class DescriberBench {
         }
 
         // after all descriptions, so Ollama does not swap the chat and embedding models on every run
-        if (catalogue != null) searchCompetences(results, catalogue, topK);
+        if (catalogue != null) {
+            searchCompetences(results, catalogue, topK);
+
+            for (String model : models) {
+                final Stats stats = new Stats();
+                final ArtifactAnalyzer analyzer = AiServices.builder(ArtifactAnalyzer.class)
+                        .chatModel(buildModel(config, model, stats, log, true))
+                        //.tools(tools) no tools for this model
+                        .build();
+
+                for (var r : results) {
+                    final StringBuilder catalogueString = new StringBuilder();
+                    for (int id : r.fused.keySet().stream().limit(30).toList()) {
+                        final Competence c = catalogue.competences().get(id);
+                        catalogueString.append(c.name).append('\n');
+                    }
+
+                    final String solution =
+                            tools.readFile("main.cpp", InvocationParameters.from(Map.of("uuid", r.sample.uuid())));
+
+                    analyzer.analyze(catalogueString.toString(), r.assignmentDescription,
+                            solution, InvocationParameters.from(Map.of("uuid", r.sample.uuid())))
+                            .matchedCompetencies().forEach(entry -> {
+                                r.extractionResult += entry.name() + " : " + entry.justification() + '\n';
+                            });
+
+                    r.extractionStats = stats;
+                }
+            }
+
+        }
 
         final Path report = writeReport(samplesDir, results, config, catalogue);
         System.out.println("\nReport: " + report);
@@ -183,13 +243,14 @@ public class DescriberBench {
 
     // ---------------------------------------------------------------- model
 
-    static ChatModel buildModel(Properties config, String model, ChatModelListener listener, boolean log) {
+    static ChatModel buildModel(Properties config, String model, ChatModelListener listener, boolean log, boolean json) {
         final var builder = OllamaChatModel.builder()
                 .baseUrl(config.getProperty(PREFIX + "base-url", "http://localhost:11434"))
                 .modelName(model)
                 .listeners(List.of(listener))
                 .logRequests(log)
-                .logResponses(log);
+                .logResponses(log)
+                .responseFormat(json ? ResponseFormat.JSON : ResponseFormat.TEXT);
 
         set(config, "temperature", Double::valueOf, builder::temperature);
         set(config, "top-p", Double::valueOf, builder::topP);
@@ -318,7 +379,7 @@ public class DescriberBench {
         final Map<String, List<CompetenceIndexer.Match>> byAssignment = new HashMap<>();
 
         for (Result r : results) {
-            final List<CompetenceIndexer.Match> fromAssignmentRaw = byAssignment.computeIfAbsent(r.sample().name(),
+            final List<CompetenceIndexer.Match> fromAssignmentRaw = byAssignment.computeIfAbsent(r.sample.name(),
                     k -> {
                         final String content = String.format("""
 Instruct:Given a description of an assignment, retrieve competencies required to solve it
@@ -327,18 +388,18 @@ Query:%s""",
                         return catalogue.indexer().search(content, topK);
                     });
 
-            final List<CompetenceIndexer.Match> fromAssignmentDesc = r.assignmentDescription().startsWith("ERROR:")
+            final List<CompetenceIndexer.Match> fromAssignmentDesc = r.assignmentDescription.startsWith("ERROR:")
                     ? List.of()
                     : catalogue.indexer().search(
                             String.format("""
 Instruct:Given a description of an assignment, retrieve competencies required to solve it
 Query:%s""",
-                                    r.assignmentDescription()), topK);
+                                    r.assignmentDescription), topK);
 
             final List<CompetenceIndexer.Match> fromAssignmentDescriptionDivided = new ArrayList<>();
             {
                 final Map<Integer, Double> competenceMap = new HashMap<>();
-                final String[] divided = r.assignmentDescription().split("\\.");
+                final String[] divided = r.assignmentDescription.split("\\.");
 
                 for (String s : divided) {
                     if (s.isEmpty()) continue;
@@ -358,26 +419,26 @@ Query:%s""",
                 fromAssignmentDescriptionDivided.addAll(competenceMap.entrySet().stream().map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue())).toList());
             }
 
-            final List<CompetenceIndexer.Match> fromAssignmentComp = r.description().startsWith("ERROR:")
+            final List<CompetenceIndexer.Match> fromAssignmentComp = r.description.startsWith("ERROR:")
                     ? List.of()
                     : catalogue.indexer().search(
                             String.format("""
 Instruct:Given a list of competencies, retrieve competencies that are similar, or are a part of them
 Query:%s""",
-                            r.assignmentComp()), topK);
+                            r.assignmentComp), topK);
 
-            final List<CompetenceIndexer.Match> fromDescription = r.description().startsWith("ERROR:")
+            final List<CompetenceIndexer.Match> fromDescription = r.description.startsWith("ERROR:")
                     ? List.of()
                     : catalogue.indexer().search(
                             String.format("""
 Instruct:Given an observation about a student's program, retrieve competencies demonstrated by it
 Query:%s""",
-                    r.description()), topK);
+                    r.description), topK);
 
             final List<CompetenceIndexer.Match> fromDescriptionDivided = new ArrayList<>();
             {
                 final Map<Integer, Double> competenceMap = new HashMap<>();
-                final String[] divided = r.description().split("\n");
+                final String[] divided = r.description.split("\n");
 
                 for (String s : divided) {
                     if (s.isEmpty()) continue;
@@ -397,30 +458,57 @@ Query:%s""",
                 fromDescriptionDivided.addAll(competenceMap.entrySet().stream().map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue())).toList());
             }
 
-            r.hits().addAll(merge(fromDescription, fromDescriptionDivided, fromAssignmentRaw, fromAssignmentDesc, fromAssignmentDescriptionDivided, fromAssignmentComp));
+            final MergeResult result = merge(
+                    fromDescription, fromDescriptionDivided, fromAssignmentRaw, fromAssignmentDesc, fromAssignmentDescriptionDivided, fromAssignmentComp,
+                    new double[]{0, 1, 0, 0, .5, .8}
+            );
 
-            System.out.printf("\033[1m\033[32m%n=== %s | %s | run %d ===%n\033[0m", r.model(), r.sample().name(), r.run());
+            r.hits.addAll(result.merged);
+            r.fused.putAll(result.rrf);
+
+            System.out.printf("\033[1m\033[32m%n=== %s | %s | run %d ===%n\033[0m", r.model, r.sample.name(), r.run);
             System.out.println(competenceSummary(r, catalogue.competences()));
             System.out.print(competenceTable(r, catalogue.competences()));
         }
     }
 
-    static List<Hit> merge(List<CompetenceIndexer.Match> fromDescription, List<CompetenceIndexer.Match> fromDescriptionDiv,
+    record MergeResult (
+            List<Hit> merged,
+            Map<Integer, Double> rrf
+    ) {}
+
+    static MergeResult merge(List<CompetenceIndexer.Match> fromDescription, List<CompetenceIndexer.Match> fromDescriptionDiv,
                            List<CompetenceIndexer.Match> fromAssignmentRaw, List<CompetenceIndexer.Match> fromAssignmentDesc,
-                           List<CompetenceIndexer.Match> fromAssignmentDescDiv, List<CompetenceIndexer.Match> fromAssignmentComp) {
+                           List<CompetenceIndexer.Match> fromAssignmentDescDiv, List<CompetenceIndexer.Match> fromAssignmentComp,
+                           double[] weights) {
         final Map<Integer, Double[]> scores = new LinkedHashMap<>();
+        final Map<Integer, Double> fused = new HashMap<>();
 
-        for (var m : fromDescription) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[0] = m.score();
-        for (var m : fromDescriptionDiv) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[1] = m.score();
-        for (var m : fromAssignmentRaw) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[2] = m.score();
-        for (var m : fromAssignmentDesc) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[3] = m.score();
-        for (var m : fromAssignmentDescDiv) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[4] = m.score();
-        for (var m : fromAssignmentComp) scores.computeIfAbsent(m.competenceId(), k -> new Double[6])[5] = m.score();
+        final List<CompetenceIndexer.Match>[] lists = new List[]{
+                fromDescription, fromDescriptionDiv, fromAssignmentRaw, fromAssignmentDesc, fromAssignmentDescDiv, fromAssignmentComp
+        };
 
-        return scores.entrySet().stream()
+        for (int i = 0; i < lists.length; ++i) {
+            final CompetenceIndexer.Match[] sorted =
+                    lists[i].stream().sorted(Comparator.comparingDouble(CompetenceIndexer.Match::score).reversed()).toArray(CompetenceIndexer.Match[]::new);
+
+            for (int j = 0; j < sorted.length; ++j) {
+                var m = sorted[j];
+
+                scores.computeIfAbsent(m.competenceId(), k -> new Double[lists.length])[i] = m.score();
+
+                final double rrfScore = weights[i] / (60 + j);
+                fused.put(m.competenceId(), fused.getOrDefault(m.competenceId(), 0.) + rrfScore);
+            }
+        }
+
+        return new MergeResult (
+                scores.entrySet().stream()
                 .map(e -> new Hit(e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2], e.getValue()[3], e.getValue()[4], e.getValue()[5]))
                 .sorted(Comparator.comparingDouble(Hit::best).reversed())
-                .toList();
+                .toList(),
+                fused
+        );
     }
 
     static boolean matches(String expected, Competence c) {
@@ -432,7 +520,7 @@ Query:%s""",
     }
 
     static String competenceSummary(Result r, Map<Integer, Competence> competences) {
-        final List<Hit> hits = r.hits();
+        final List<Hit> hits = r.hits;
         final long descriptionOnly = hits.stream().filter(
                 h -> h.descriptionScore() != null && h.assignmentRawScore() == null
                         && h.assignmentDescriptionScore() == null && h.assignmentCompetenciesScore() == null
@@ -455,7 +543,7 @@ Query:%s""",
                 "competences: %d unique (description only %d, assignmentRaw only %d,\n assignmentDesc only %d, assignmentComp only %d, all %d)",
                 hits.size(), descriptionOnly, assignmentRawOnly, assignmentDescOnly, assignmentCompOnly, all));
 
-        final List<String> expected = r.sample().expected();
+        final List<String> expected = r.sample.expected();
         if (!expected.isEmpty()) {
             final List<String> missing = expected.stream()
                     .filter(e -> hits.stream().noneMatch(h -> {
@@ -474,7 +562,7 @@ Query:%s""",
         final StringBuilder t = new StringBuilder(
                 "| solutionDescription | solutionDescriptionDiv | assignmentRaw | assignmentDesc | assignmentDescDiv | assignmentComp | competence |\n|---:|---:|---:|---:|---:|---:|---|\n"
         );
-        for (Hit h : r.hits()) {
+        for (Hit h : r.hits) {
             final Competence c = competences.get(h.competenceId());
             t.append("| ").append(score(h.descriptionScore()))
                     .append(" | ").append(score(h.descriptionDivScore()))
@@ -482,9 +570,17 @@ Query:%s""",
                     .append(" | ").append(score(h.assignmentDescriptionScore()))
                     .append(" | ").append(score(h.assignmentDescriptionDivScore()))
                     .append(" | ").append(score(h.assignmentCompetenciesScore()))
-                    .append(" | ").append(isExpected(r.sample(), c) ? "✓ " : "")
+                    .append(" | ").append(isExpected(r.sample, c) ? "✓ " : "")
                     .append(c == null ? "?" : c.name).append(" (").append(h.competenceId()).append(") |\n");
         }
+        t.append("### RRF\n| score | competence |\n|---:|---|\n");
+        r.fused.entrySet().stream()
+                .sorted((e, e2) -> Double.compare(e2.getValue(), e.getValue())) // reversed
+                .forEach(entry -> {
+                    final Competence c = competences.get(entry.getKey());
+                    t.append("| ").append(Math.round(entry.getValue() * 1000) / 1000.)
+                            .append(" | ").append(c.name).append(" |\n");
+                });
         return t.toString();
     }
 
@@ -545,23 +641,31 @@ Query:%s""",
 
     static List<String> warnings(Result r, Properties config) {
         final List<String> warnings = new ArrayList<>();
-        if (r.description().startsWith("ERROR:")) warnings.add("error");
-        if (r.stats().toolCalls == 0) warnings.add("no file read - description is made up");
-        if (r.stats().toolCallAsText) warnings.add("tool call written as text");
+        if (r.description.startsWith("ERROR:")) warnings.add("error");
+
+        warnings.addAll(statWarning(r.stats, config));
+
+        return warnings;
+    }
+
+    static List<String> statWarning(Stats stats, Properties config) {
+        final List<String> warnings = new ArrayList<>();
+        if (stats.toolCalls == 0) warnings.add("no file read - description is made up");
+        if (stats.toolCallAsText) warnings.add("tool call written as text");
 
         final String numCtx = config.getProperty(PREFIX + "num-ctx");
-        if (numCtx != null && r.stats().peakInputTokens >= Integer.parseInt(numCtx.trim()) * 0.95)
+        if (numCtx != null && stats.peakInputTokens >= Integer.parseInt(numCtx.trim()) * 0.95)
             warnings.add("prompt hit num-ctx - context probably truncated");
 
-        if (r.stats().cutOff) warnings.add("output hit num-predict - answer cut off");
+        if (stats.cutOff) warnings.add("output hit num-predict - answer cut off");
         return warnings;
     }
 
     static String summary(Result r, Properties config) {
-        final Stats s = r.stats();
+        final Stats s = r.stats;
         final List<String> warnings = warnings(r, config);
         return String.format("time %.1fs | requests %d | readFile %d | peak prompt %d tok | output %d tok%s",
-                r.millis() / 1000.0, s.requests, s.toolCalls, s.peakInputTokens, s.totalOutputTokens,
+                r.millis / 1000.0, s.requests, s.toolCalls, s.peakInputTokens, s.totalOutputTokens,
                 warnings.isEmpty() ? "" : " | WARN: " + String.join(", ", warnings));
     }
 
@@ -584,20 +688,22 @@ Query:%s""",
 
         // grouped by sample, so models can be compared side by side
         final Map<String, List<Result>> bySample = new LinkedHashMap<>();
-        for (Result r : results) bySample.computeIfAbsent(r.sample().name(), k -> new ArrayList<>()).add(r);
+        for (Result r : results) bySample.computeIfAbsent(r.sample.name(), k -> new ArrayList<>()).add(r);
 
         for (var entry : bySample.entrySet()) {
             md.append("\n## ").append(entry.getKey()).append("\n");
             for (Result r : entry.getValue()) {
-                md.append("\n### ").append(r.model()).append(" (run ").append(r.run()).append(")\n\n")
+                md.append("\n### ").append(r.model).append(" (run ").append(r.run).append(")\n\n")
                         .append(summary(r, config)).append("\n\n### Description\n\n```\n")
-                        .append(r.assignmentDescription().strip()).append("\n```\n\n### Competencies\n\n```\n")
-                        .append(r.assignmentComp().strip()).append("\n```\n\n### Artifact Description\n\n```\n")
-                        .append(r.description().strip()).append("\n```\n");
+                        .append(r.assignmentDescription.strip()).append("\n```\n\n### Competencies\n\n```\n")
+                        .append(r.assignmentComp.strip()).append("\n```\n\n### Artifact Description\n\n```\n")
+                        .append(r.description.strip()).append("\n```\n");
 
                 if (catalogue != null) {
                     md.append("\n").append(competenceSummary(r, catalogue.competences())).append("\n\n")
-                            .append(competenceTable(r, catalogue.competences()));
+                            .append(competenceTable(r, catalogue.competences()))
+                            .append("```\n").append(r.extractionResult).append("\n```\n")
+                            .append(statWarning(r.extractionStats, config));
                 }
             }
         }
