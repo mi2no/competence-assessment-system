@@ -5,7 +5,7 @@ import dev.langchain4j.invocation.InvocationParameters;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
 import dev.langchain4j.model.chat.listener.ChatModelResponseContext;
-import dev.langchain4j.model.chat.request.ResponseFormat;
+import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.ollama.OllamaChatModel;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
@@ -57,6 +57,8 @@ import java.util.zip.ZipOutputStream;
  *   <li>{@code -Dbench.log=true} logs HTTP requests/responses,</li>
  *   <li>{@code -Dbench.competences=false} skips the competence search,</li>
  *   <li>{@code -Dbench.topK=N} results per search (default 20, as in the worker),</li>
+ *   <li>{@code -Dbench.candidates=N} candidates passed to {@link ArtifactAnalyzer} (default 30);
+ *       its settings come from the artifact-analyzer entries and can be overridden the same way,</li>
  *   <li>{@code -Dbench.env=path} database settings file (default config/.env),
  *       see {@link BenchCompetenceIndex}.</li>
  * </ul>
@@ -65,6 +67,9 @@ import java.util.zip.ZipOutputStream;
  */
 public class DescriberBench {
     private static final String PREFIX = "dev.langchain4j.cdi.plugin.describer-model.config.";
+    private static final String ANALYZER_PREFIX = "dev.langchain4j.cdi.plugin.artifact-analyzer.config.";
+    /** Candidates passed to the analyzer, the best by fused (RRF) score. */
+    private static final int CANDIDATES = Integer.getInteger("bench.candidates", 30);
 
     record Sample(String name, String assignment, UUID uuid, String structure, List<String> expected) {}
 
@@ -104,10 +109,15 @@ public class DescriberBench {
         public String assignmentComp;
         public List<Hit> hits;
         public Map<Integer, Double> fused;
-        public String extractionResult;
+        /** Ids passed to the analyzer, in the order they were listed. */
+        public List<Integer> candidates = List.of();
+        /** The analyzer's answer, null if it failed. */
+        public ArtifactAnalyzer.ExtractionResult extraction;
+        public String extractionError;
+        public long extractionMillis;
         public Stats extractionStats;
 
-        public Result(String model, Sample sample, int run, long millis, Stats stats, String description, String assignmentRaw, String assignmentDescription, String assignmentComp, List<Hit> hits, Map<Integer, Double> fused, String extractionResult) {
+        public Result(String model, Sample sample, int run, long millis, Stats stats, String description, String assignmentRaw, String assignmentDescription, String assignmentComp, List<Hit> hits, Map<Integer, Double> fused) {
             this.model = model;
             this.sample = sample;
             this.run = run;
@@ -119,7 +129,6 @@ public class DescriberBench {
             this.assignmentComp = assignmentComp;
             this.hits = hits;
             this.fused = fused;
-            this.extractionResult = extractionResult;
         }
     }
 
@@ -156,11 +165,11 @@ public class DescriberBench {
         for (String model : models) {
             final Stats stats = new Stats();
             final ArtifactDescriber describer = AiServices.builder(ArtifactDescriber.class)
-                    .chatModel(buildModel(config, model, stats, log, false))
+                    .chatModel(buildModel(config, PREFIX, model, stats, log, false))
                     .tools(tools)
                     .build();
             final AssignmentDescriber assignmentDescriber = AiServices.builder(AssignmentDescriber.class)
-                    .chatModel(buildModel(config, model, stats, log, false))
+                    .chatModel(buildModel(config, PREFIX, model, stats, log, false))
                     //.tools(tools)
                     .build();
 
@@ -193,7 +202,7 @@ public class DescriberBench {
 
                     final Result result = new Result(model, sample, run, millis, stats.copy(), description,
                             sample.assignment(), assignmentDescription, assignmentComp, new ArrayList<>(),
-                            new HashMap<>(), "");
+                            new HashMap<>());
                     results.add(result);
 
                     System.out.println(summary(result, config));
@@ -208,33 +217,36 @@ public class DescriberBench {
         if (catalogue != null) {
             searchCompetences(results, catalogue, topK);
 
-            for (String model : models) {
-                final Stats stats = new Stats();
-                final ArtifactAnalyzer analyzer = AiServices.builder(ArtifactAnalyzer.class)
-                        .chatModel(buildModel(config, model, stats, log, true))
-                        //.tools(tools) no tools for this model
-                        .build();
+            // each result is analyzed by the model that described it
+            final Map<String, ArtifactAnalyzer> analyzers = new HashMap<>();
+            final Stats stats = new Stats();
 
-                for (var r : results) {
-                    final StringBuilder catalogueString = new StringBuilder();
-                    for (int id : r.fused.keySet().stream().limit(30).toList()) {
-                        final Competence c = catalogue.competences().get(id);
-                        catalogueString.append(c.name).append('\n');
-                    }
+            for (var r : results) {
+                final ArtifactAnalyzer analyzer = analyzers.computeIfAbsent(r.model,
+                        model -> AiServices.builder(ArtifactAnalyzer.class)
+                                .chatModel(buildModel(config, ANALYZER_PREFIX, model, stats, log, true))
+                                .build());
 
-                    final String solution =
-                            tools.readFile("main.cpp", InvocationParameters.from(Map.of("uuid", r.sample.uuid())));
+                r.candidates = topCandidates(r.fused, CANDIDATES);
+                final String candidates = candidateList(r.candidates, catalogue.competences());
+                final String solution = solutionText(tools, r.sample);
 
-                    analyzer.analyze(catalogueString.toString(), r.assignmentDescription,
-                            solution, InvocationParameters.from(Map.of("uuid", r.sample.uuid())))
-                            .matchedCompetencies().forEach(entry -> {
-                                r.extractionResult += entry.name() + " : " + entry.justification() + '\n';
-                            });
-
-                    r.extractionStats = stats;
+                System.out.printf("\033[1m\033[32m%n=== analysis %s | %s | run %d ===%n\033[0m",
+                        r.model, r.sample.name(), r.run);
+                stats.reset();
+                final long start = System.currentTimeMillis();
+                try {
+                    r.extraction = analyzer.analyze(candidates, r.assignmentDescription, solution);
+                    if (r.extraction == null) r.extractionError = "fallback returned null";
+                } catch (Exception e) {
+                    r.extractionError = e.toString();
                 }
-            }
+                r.extractionMillis = System.currentTimeMillis() - start;
+                r.extractionStats = stats.copy();
 
+                System.out.println(analysisSummary(r, config));
+                System.out.print(analysisTable(r, catalogue.competences()));
+            }
         }
 
         final Path report = writeReport(samplesDir, results, config, catalogue);
@@ -243,30 +255,36 @@ public class DescriberBench {
 
     // ---------------------------------------------------------------- model
 
-    static ChatModel buildModel(Properties config, String model, ChatModelListener listener, boolean log, boolean json) {
+    /**
+     * @param prefix which entries of microprofile-config.properties to use: {@link #PREFIX} or {@link #ANALYZER_PREFIX}
+     * @param json   structured output: AI services send the JSON schema of the return type,
+     *               as in the application (supported-capabilities=RESPONSE_FORMAT_JSON_SCHEMA)
+     */
+    static ChatModel buildModel(Properties config, String prefix, String model, ChatModelListener listener,
+                                boolean log, boolean json) {
         final var builder = OllamaChatModel.builder()
-                .baseUrl(config.getProperty(PREFIX + "base-url", "http://localhost:11434"))
+                .baseUrl(config.getProperty(prefix + "base-url", "http://localhost:11434"))
                 .modelName(model)
                 .listeners(List.of(listener))
                 .logRequests(log)
-                .logResponses(log)
-                .responseFormat(json ? ResponseFormat.JSON : ResponseFormat.TEXT);
+                .logResponses(log);
+        if (json) builder.supportedCapabilities(Capability.RESPONSE_FORMAT_JSON_SCHEMA);
 
-        set(config, "temperature", Double::valueOf, builder::temperature);
-        set(config, "top-p", Double::valueOf, builder::topP);
-        set(config, "top-k", Integer::valueOf, builder::topK);
-        set(config, "num-ctx", Integer::valueOf, builder::numCtx);
-        set(config, "num-predict", Integer::valueOf, builder::numPredict);
-        set(config, "seed", Integer::valueOf, builder::seed);
-        set(config, "repeat-penalty", Double::valueOf, builder::repeatPenalty);
-        set(config, "think", Boolean::valueOf, builder::think);
-        set(config, "timeout", Duration::parse, builder::timeout);
+        set(config, prefix, "temperature", Double::valueOf, builder::temperature);
+        set(config, prefix, "top-p", Double::valueOf, builder::topP);
+        set(config, prefix, "top-k", Integer::valueOf, builder::topK);
+        set(config, prefix, "num-ctx", Integer::valueOf, builder::numCtx);
+        set(config, prefix, "num-predict", Integer::valueOf, builder::numPredict);
+        set(config, prefix, "seed", Integer::valueOf, builder::seed);
+        set(config, prefix, "repeat-penalty", Double::valueOf, builder::repeatPenalty);
+        set(config, prefix, "think", Boolean::valueOf, builder::think);
+        set(config, prefix, "timeout", Duration::parse, builder::timeout);
 
         return builder.build();
     }
 
-    static <T> void set(Properties config, String key, Function<String, T> parse, Consumer<T> setter) {
-        final String value = config.getProperty(PREFIX + key);
+    static <T> void set(Properties config, String prefix, String key, Function<String, T> parse, Consumer<T> setter) {
+        final String value = config.getProperty(prefix + key);
         if (value != null && !value.isBlank()) setter.accept(parse.apply(value.trim()));
     }
 
@@ -278,7 +296,8 @@ public class DescriberBench {
         }
         // system properties override the file, like in MicroProfile Config
         for (String key : System.getProperties().stringPropertyNames()) {
-            if (key.startsWith(PREFIX)) config.setProperty(key, System.getProperty(key));
+            if (key.startsWith(PREFIX) || key.startsWith(ANALYZER_PREFIX))
+                config.setProperty(key, System.getProperty(key));
         }
         return config;
     }
@@ -497,7 +516,7 @@ Query:%s""",
 
                 scores.computeIfAbsent(m.competenceId(), k -> new Double[lists.length])[i] = m.score();
 
-                final double rrfScore = weights[i] / (60 + j);
+                final double rrfScore = weights[i] / (60 + j + 1); // rank is 1-based
                 fused.put(m.competenceId(), fused.getOrDefault(m.competenceId(), 0.) + rrfScore);
             }
         }
@@ -509,6 +528,112 @@ Query:%s""",
                 .toList(),
                 fused
         );
+    }
+
+    // ---------------------------------------------------------------- analysis
+
+    /** The ids with the highest fused score; entries no weighted list found (score 0) are left out. */
+    static List<Integer> topCandidates(Map<Integer, Double> fused, int limit) {
+        return fused.entrySet().stream()
+                .filter(e -> e.getValue() > 0)
+                .sorted(Map.Entry.<Integer, Double>comparingByValue().reversed())
+                .limit(limit)
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
+    /** One line per candidate: "[id] name: first sentence of the description". */
+    static String candidateList(List<Integer> ids, Map<Integer, Competence> competences) {
+        final StringBuilder s = new StringBuilder();
+        for (int id : ids) {
+            final Competence c = competences.get(id);
+            s.append('[').append(id).append("] ").append(c.name.strip());
+            final String first = firstSentence(c.description);
+            if (!first.isEmpty()) s.append(": ").append(first);
+            s.append('\n');
+        }
+        return s.toString();
+    }
+
+    static String firstSentence(String text) {
+        if (text == null || text.isBlank()) return "";
+        final String first = text.strip().split("(?<=[.!?])\\s+", 2)[0];
+        return first.length() > 200 ? first.substring(0, 200) + "..." : first;
+    }
+
+    /** All files of the solution, each under a "=== path ===" header. */
+    static String solutionText(ArtifactTools tools, Sample sample) {
+        final InvocationParameters params = InvocationParameters.from(Map.of("uuid", sample.uuid()));
+        final StringBuilder s = new StringBuilder();
+        for (String path : sample.structure().split("\n")) {
+            if (path.isBlank()) continue;
+            s.append("=== ").append(path.strip()).append(" ===\n")
+                    .append(tools.readFile(path.strip(), params).stripTrailing()).append("\n\n");
+        }
+        return s.toString();
+    }
+
+    /** Demonstrated assessments whose id was a candidate, each id once. */
+    static List<ArtifactAnalyzer.Assessment> accepted(Result r) {
+        if (r.extraction == null || r.extraction.assessments() == null) return List.of();
+        final Set<Integer> seen = new HashSet<>();
+        return r.extraction.assessments().stream()
+                .filter(a -> a.demonstrated() && r.candidates.contains(a.id()) && seen.add(a.id()))
+                .toList();
+    }
+
+    static String analysisSummary(Result r, Properties config) {
+        final List<String> warnings = new ArrayList<>(statWarning(r.extractionStats, config, ANALYZER_PREFIX, false));
+        if (r.extractionError != null) warnings.add("error: " + r.extractionError);
+
+        String counts = "";
+        if (r.extraction != null && r.extraction.assessments() != null) {
+            final List<ArtifactAnalyzer.Assessment> all = r.extraction.assessments();
+            final Set<Integer> assessed = new HashSet<>();
+            for (var a : all) assessed.add(a.id());
+            final long unknown = assessed.stream().filter(id -> !r.candidates.contains(id)).count();
+            final long skipped = r.candidates.stream().filter(id -> !assessed.contains(id)).count();
+            counts = String.format(" | candidates %d | assessed %d | demonstrated %d",
+                    r.candidates.size(), all.size(), accepted(r).size());
+            if (all.size() != assessed.size()) warnings.add((all.size() - assessed.size()) + " ids assessed twice");
+            if (unknown > 0) warnings.add(unknown + " ids not among candidates");
+            if (skipped > 0) warnings.add(skipped + " candidates not assessed");
+        }
+
+        final Stats s = r.extractionStats;
+        return String.format("time %.1fs | prompt %d tok | output %d tok%s%s",
+                r.extractionMillis / 1000.0, s.peakInputTokens, s.totalOutputTokens, counts,
+                warnings.isEmpty() ? "" : " | WARN: " + String.join(", ", warnings));
+    }
+
+    /** Every assessment in the model's order; ✓ marks competences listed in expected.txt. */
+    static String analysisTable(Result r, Map<Integer, Competence> competences) {
+        if (r.extraction == null || r.extraction.assessments() == null) return "(no result)\n";
+
+        final StringBuilder t = new StringBuilder("| rank | demonstrated | competence | evidence |\n|---:|:---:|---|---|\n");
+        for (var a : r.extraction.assessments()) {
+            final Competence c = competences.get(a.id());
+            final int rank = r.candidates.indexOf(a.id()) + 1;
+            t.append("| ").append(rank == 0 ? "-" : String.valueOf(rank))
+                    .append(" | ").append(a.demonstrated() ? "**yes**" : "no")
+                    .append(" | ").append(isExpected(r.sample, c) ? "✓ " : "")
+                    .append(c == null ? "?" : c.name.strip()).append(" (").append(a.id()).append(')')
+                    .append(" | ").append(a.evidence() == null ? "" : a.evidence().replace("|", "\\|").replace("\n", " "))
+                    .append(" |\n");
+        }
+
+        if (!r.sample.expected().isEmpty()) {
+            final List<String> missing = r.sample.expected().stream()
+                    .filter(e -> accepted(r).stream().noneMatch(a -> {
+                        final Competence c = competences.get(a.id());
+                        return c != null && matches(e, c);
+                    }))
+                    .toList();
+            t.append(String.format("%nexpected demonstrated %d/%d%s%n",
+                    r.sample.expected().size() - missing.size(), r.sample.expected().size(),
+                    missing.isEmpty() ? "" : " | missing: " + String.join("; ", missing)));
+        }
+        return t.toString();
     }
 
     static boolean matches(String expected, Competence c) {
@@ -643,17 +768,17 @@ Query:%s""",
         final List<String> warnings = new ArrayList<>();
         if (r.description.startsWith("ERROR:")) warnings.add("error");
 
-        warnings.addAll(statWarning(r.stats, config));
+        warnings.addAll(statWarning(r.stats, config, PREFIX, true));
 
         return warnings;
     }
 
-    static List<String> statWarning(Stats stats, Properties config) {
+    static List<String> statWarning(Stats stats, Properties config, String prefix, boolean usesTools) {
         final List<String> warnings = new ArrayList<>();
-        if (stats.toolCalls == 0) warnings.add("no file read - description is made up");
+        if (usesTools && stats.toolCalls == 0) warnings.add("no file read - description is made up");
         if (stats.toolCallAsText) warnings.add("tool call written as text");
 
-        final String numCtx = config.getProperty(PREFIX + "num-ctx");
+        final String numCtx = config.getProperty(prefix + "num-ctx");
         if (numCtx != null && stats.peakInputTokens >= Integer.parseInt(numCtx.trim()) * 0.95)
             warnings.add("prompt hit num-ctx - context probably truncated");
 
@@ -675,12 +800,17 @@ Query:%s""",
         md.append("# Describer bench ").append(LocalDateTime.now().withNano(0)).append("\n\n");
 
         md.append("Config:\n\n");
-        config.stringPropertyNames().stream()
-                .filter(k -> k.startsWith(PREFIX))
-                .filter(k -> !k.endsWith("model-name") && !k.contains(".log-"))
-                .sorted()
-                .forEach(k -> md.append("- ").append(k.substring(PREFIX.length()))
-                        .append(" = ").append(config.getProperty(k)).append('\n'));
+        for (String prefix : List.of(PREFIX, ANALYZER_PREFIX)) {
+            final String name = prefix.equals(PREFIX) ?"describer" : "analyzer";
+            config.stringPropertyNames().stream()
+                    .filter(k -> k.startsWith(prefix))
+                    .filter(k -> !k.endsWith("model-name") && !k.contains(".log-")
+                            && !k.endsWith("supported-capabilities"))
+                    .sorted()
+                    .forEach(k -> md.append("- ").append(name).append(' ').append(k.substring(prefix.length()))
+                            .append(" = ").append(config.getProperty(k)).append('\n'));
+        }
+        md.append("- analyzer candidates = ").append(CANDIDATES).append('\n');
         md.append("- competence search = ").append(catalogue == null
                 ? "off"
                 : catalogue.competences().size() + " competences, top " + Integer.getInteger("bench.topK", 20)
@@ -701,9 +831,11 @@ Query:%s""",
 
                 if (catalogue != null) {
                     md.append("\n").append(competenceSummary(r, catalogue.competences())).append("\n\n")
-                            .append(competenceTable(r, catalogue.competences()))
-                            .append("```\n").append(r.extractionResult).append("\n```\n")
-                            .append(statWarning(r.extractionStats, config));
+                            .append(competenceTable(r, catalogue.competences()));
+                    if (r.extractionStats != null) {
+                        md.append("\n### Analysis\n\n").append(analysisSummary(r, config)).append("\n\n")
+                                .append(analysisTable(r, catalogue.competences()));
+                    }
                 }
             }
         }
