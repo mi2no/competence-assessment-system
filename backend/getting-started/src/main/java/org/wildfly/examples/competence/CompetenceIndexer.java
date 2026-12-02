@@ -56,7 +56,7 @@ public class CompetenceIndexer {
     public void rebuild() {
         try {
             final long start = System.currentTimeMillis();
-            final List<Competence> all = repository.getAll();
+            final List<Competence> all = repository.getAllNoLang();
             final InMemoryEmbeddingStore<TextSegment> newStore = new InMemoryEmbeddingStore<>();
 
             for (int i = 0; i < all.size(); i += BATCH_SIZE) {

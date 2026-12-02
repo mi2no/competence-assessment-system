@@ -36,21 +36,31 @@ public final class BenchCompetenceIndex {
         final List<Competence> all = loadFromDb();
         if (all.isEmpty()) throw new IllegalStateException("The competence table is empty");
 
+        // same filter as CompetenceRepository.getAllNoLang (null skill type counts as not "lang")
+        final List<Competence> noLang = all.stream().filter(c -> !"lang".equals(c.skillType)).toList();
+
         final CompetenceIndexer indexer = new CompetenceIndexer();
+        // every repository method the indexer calls must be overridden: em is null outside WildFly
         indexer.repository = new CompetenceRepository() {
             @Override
             public List<Competence> getAll() {
                 return all;
             }
+
+            @Override
+            public List<Competence> getAllNoLang() {
+                return noLang;
+            }
         };
 
+        // the hash covers what gets indexed: changing skill types or the filter gives a new cache file
         final Path cache = cacheDir.resolve("competence-index-" + hash(all, indexer.modelName) + ".json");
         if (Files.isRegularFile(cache)) {
             indexer.store = InMemoryEmbeddingStore.fromFile(cache);
-            System.out.printf("Competence index: %d entries loaded from %s%n", all.size(), cache);
+            System.out.printf("Competence index: loaded from %s%n", cache);
         } else {
-            System.out.printf("Competence index: embedding %d competences with %s (only on the first run)...%n",
-                    all.size(), indexer.modelName);
+            System.out.printf("Competence index: embedding %d of %d competences (without lang) with %s (only on the first run)...%n",
+                    noLang.size(), all.size(), indexer.modelName);
             indexer.rebuild();
             if (indexer.store == null) throw new IllegalStateException("Building the competence index failed, see the log above");
 
@@ -120,7 +130,7 @@ public final class BenchCompetenceIndex {
         final MessageDigest digest = MessageDigest.getInstance("SHA-256");
         digest.update(model.getBytes(StandardCharsets.UTF_8));
         for (Competence c : all) {
-            digest.update(("\n" + c.id + "\t" + c.name + ": " + Objects.toString(c.description, ""))
+            digest.update(("\n" + c.id + "\t" + c.skillType + "\t" + c.name + ": " + Objects.toString(c.description, ""))
                     .getBytes(StandardCharsets.UTF_8));
         }
         return HexFormat.of().formatHex(digest.digest()).substring(0, 16);

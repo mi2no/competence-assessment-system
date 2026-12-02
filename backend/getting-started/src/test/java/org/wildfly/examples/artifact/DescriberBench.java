@@ -108,7 +108,7 @@ public class DescriberBench {
         public String assignmentDescription;
         public String assignmentComp;
         public List<Hit> hits;
-        public Map<Integer, Double> fused;
+        public List<CompetenceIndexer.Match> fused;
         /** Ids passed to the analyzer, in the order they were listed. */
         public List<Integer> candidates = List.of();
         /** The analyzer's answer, null if it failed. */
@@ -117,7 +117,7 @@ public class DescriberBench {
         public long extractionMillis;
         public Stats extractionStats;
 
-        public Result(String model, Sample sample, int run, long millis, Stats stats, String description, String assignmentRaw, String assignmentDescription, String assignmentComp, List<Hit> hits, Map<Integer, Double> fused) {
+        public Result(String model, Sample sample, int run, long millis, Stats stats, String description, String assignmentRaw, String assignmentDescription, String assignmentComp, List<Hit> hits) {
             this.model = model;
             this.sample = sample;
             this.run = run;
@@ -128,7 +128,6 @@ public class DescriberBench {
             this.assignmentDescription = assignmentDescription;
             this.assignmentComp = assignmentComp;
             this.hits = hits;
-            this.fused = fused;
         }
     }
 
@@ -201,8 +200,7 @@ public class DescriberBench {
                     final long millis = System.currentTimeMillis() - start;
 
                     final Result result = new Result(model, sample, run, millis, stats.copy(), description,
-                            sample.assignment(), assignmentDescription, assignmentComp, new ArrayList<>(),
-                            new HashMap<>());
+                            sample.assignment(), assignmentDescription, assignmentComp, new ArrayList<>());
                     results.add(result);
 
                     System.out.println(summary(result, config));
@@ -227,7 +225,7 @@ public class DescriberBench {
                                 .chatModel(buildModel(config, ANALYZER_PREFIX, model, stats, log, true))
                                 .build());
 
-                r.candidates = topCandidates(r.fused, CANDIDATES);
+                r.candidates = r.fused.stream().map(CompetenceIndexer.Match::competenceId).toList();//topCandidates(r.fused, CANDIDATES);
                 final String candidates = candidateList(r.candidates, catalogue.competences());
                 final String solution = solutionText(tools, r.sample);
 
@@ -415,7 +413,7 @@ Instruct:Given a description of an assignment, retrieve competencies required to
 Query:%s""",
                                     r.assignmentDescription), topK);
 
-            final List<CompetenceIndexer.Match> fromAssignmentDescriptionDivided = new ArrayList<>();
+            final List<CompetenceIndexer.Match> fromAssignmentDescriptionDivided;
             {
                 final Map<Integer, Double> competenceMap = new HashMap<>();
                 final String[] divided = r.assignmentDescription.split("\\.");
@@ -429,13 +427,12 @@ Instruct:Given an observation about an assignment, retrieve entries matching the
 Query:%s""",
                                     s), topK);
 
-                    for (CompetenceIndexer.Match m : matches) {
-                        if (competenceMap.containsKey(m.competenceId())) competenceMap.put(m.competenceId(), Math.max(competenceMap.get(m.competenceId()), m.score()));
-                        else competenceMap.put(m.competenceId(), m.score());
-                    }
+                    RRF(matches, competenceMap, 1);
                 }
 
-                fromAssignmentDescriptionDivided.addAll(competenceMap.entrySet().stream().map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue())).toList());
+                fromAssignmentDescriptionDivided = new ArrayList<>(competenceMap.entrySet().stream()
+                        .map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue()))
+                        .sorted(Comparator.comparingDouble(CompetenceIndexer.Match::score).reversed()).limit(topK).toList());
             }
 
             final List<CompetenceIndexer.Match> fromAssignmentComp = r.description.startsWith("ERROR:")
@@ -454,7 +451,7 @@ Instruct:Given an observation about a student's program, retrieve competencies d
 Query:%s""",
                     r.description), topK);
 
-            final List<CompetenceIndexer.Match> fromDescriptionDivided = new ArrayList<>();
+            final List<CompetenceIndexer.Match> fromDescriptionDivided;
             {
                 final Map<Integer, Double> competenceMap = new HashMap<>();
                 final String[] divided = r.description.split("\n");
@@ -468,22 +465,21 @@ Instruct:Given an observation about a student's program, retrieve competencies d
 Query:%s""",
                             s), topK);
 
-                    for (CompetenceIndexer.Match m : matches) {
-                        if (competenceMap.containsKey(m.competenceId())) competenceMap.put(m.competenceId(), Math.max(competenceMap.get(m.competenceId()), m.score()));
-                        else competenceMap.put(m.competenceId(), m.score());
-                    }
+                    RRF(matches, competenceMap, 1);
                 }
 
-                fromDescriptionDivided.addAll(competenceMap.entrySet().stream().map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue())).toList());
+                fromDescriptionDivided  = new ArrayList<>(competenceMap.entrySet().stream()
+                        .map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue()))
+                        .sorted(Comparator.comparingDouble(CompetenceIndexer.Match::score).reversed()).limit(topK).toList());
             }
 
             final MergeResult result = merge(
                     fromDescription, fromDescriptionDivided, fromAssignmentRaw, fromAssignmentDesc, fromAssignmentDescriptionDivided, fromAssignmentComp,
-                    new double[]{0, 1, 0, 0, .5, .8}
+                    new double[]{0, 1, 0, 0, .5, .8}, 20
             );
 
             r.hits.addAll(result.merged);
-            r.fused.putAll(result.rrf);
+            r.fused = result.finalMerge;
 
             System.out.printf("\033[1m\033[32m%n=== %s | %s | run %d ===%n\033[0m", r.model, r.sample.name(), r.run);
             System.out.println(competenceSummary(r, catalogue.competences()));
@@ -493,15 +489,14 @@ Query:%s""",
 
     record MergeResult (
             List<Hit> merged,
-            Map<Integer, Double> rrf
+            List<CompetenceIndexer.Match> finalMerge
     ) {}
 
     static MergeResult merge(List<CompetenceIndexer.Match> fromDescription, List<CompetenceIndexer.Match> fromDescriptionDiv,
                            List<CompetenceIndexer.Match> fromAssignmentRaw, List<CompetenceIndexer.Match> fromAssignmentDesc,
                            List<CompetenceIndexer.Match> fromAssignmentDescDiv, List<CompetenceIndexer.Match> fromAssignmentComp,
-                           double[] weights) {
+                           double[] weights, int limit) {
         final Map<Integer, Double[]> scores = new LinkedHashMap<>();
-        final Map<Integer, Double> fused = new HashMap<>();
 
         final List<CompetenceIndexer.Match>[] lists = new List[]{
                 fromDescription, fromDescriptionDiv, fromAssignmentRaw, fromAssignmentDesc, fromAssignmentDescDiv, fromAssignmentComp
@@ -516,8 +511,30 @@ Query:%s""",
 
                 scores.computeIfAbsent(m.competenceId(), k -> new Double[lists.length])[i] = m.score();
 
-                final double rrfScore = weights[i] / (60 + j + 1); // rank is 1-based
-                fused.put(m.competenceId(), fused.getOrDefault(m.competenceId(), 0.) + rrfScore);
+                //final double rrfScore = weights[i] / (60 + j + 1); // rank is 1-based
+                //fused.put(m.competenceId(), fused.getOrDefault(m.competenceId(), 0.) + rrfScore);
+            }
+        }
+
+        List<Map.Entry<Integer, Double>>[] limited = new List[2];
+        {
+            final Map<Integer, Double>[] fused = new Map[]{new HashMap<>(), new HashMap<>()};
+
+            for (int i = 0; i < lists.length; ++i)
+                RRF(lists[i], fused[i < 2 ? 0 : 1], weights[i]);
+
+            for (int i = 0; i < 2; ++i)
+                limited[i] = fused[i].entrySet().stream()
+                        .sorted(Map.Entry.<Integer, Double>comparingByValue().reversed())
+                        .limit(limit).toList();
+        }
+
+        final Map<Integer, Double> finalMerge = new HashMap<>();
+
+        for (var l : limited) {
+            for (var e : l) {
+                final double prev = finalMerge.getOrDefault(e.getKey(), 0.);
+                finalMerge.put(e.getKey(), Math.max(prev, e.getValue()));
             }
         }
 
@@ -526,8 +543,19 @@ Query:%s""",
                 .map(e -> new Hit(e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2], e.getValue()[3], e.getValue()[4], e.getValue()[5]))
                 .sorted(Comparator.comparingDouble(Hit::best).reversed())
                 .toList(),
-                fused
+                finalMerge.entrySet().stream()
+                        .sorted(Map.Entry.<Integer, Double>comparingByValue().reversed())
+                        .map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue()))
+                        .toList()
         );
+    }
+
+    static void RRF(List<CompetenceIndexer.Match> matches, Map<Integer, Double> map, double weight) {
+        for (int i = 0; i < matches.size(); ++i) {
+            double score = map.getOrDefault(matches.get(i).competenceId(), 0.);
+            score += weight / (60 + i + 1);
+            map.put(matches.get(i).competenceId(), score);
+        }
     }
 
     // ---------------------------------------------------------------- analysis
@@ -699,13 +727,11 @@ Query:%s""",
                     .append(c == null ? "?" : c.name).append(" (").append(h.competenceId()).append(") |\n");
         }
         t.append("### RRF\n| score | competence |\n|---:|---|\n");
-        r.fused.entrySet().stream()
-                .sorted((e, e2) -> Double.compare(e2.getValue(), e.getValue())) // reversed
-                .forEach(entry -> {
-                    final Competence c = competences.get(entry.getKey());
-                    t.append("| ").append(Math.round(entry.getValue() * 1000) / 1000.)
-                            .append(" | ").append(c.name).append(" |\n");
-                });
+        for (var m : r.fused) {
+            final Competence c = competences.get(m.competenceId());
+            t.append("| ").append(Math.round(m.score() * 1000) / 1000.)
+                    .append(" | ").append(c.name).append(" |\n");
+        }
         return t.toString();
     }
 

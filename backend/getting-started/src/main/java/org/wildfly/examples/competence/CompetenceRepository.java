@@ -15,4 +15,11 @@ public class CompetenceRepository {
     public List<Competence> getAll() {
         return em.createQuery("SELECT c FROM Competence c", Competence.class).getResultList();
     }
+
+    public List<Competence> getAllNoLang() {
+        // "<>" alone would also drop rows with a null skill type (NULL <> 'lang' is not true in SQL)
+        return em.createQuery("SELECT c FROM Competence c WHERE c.skillType IS NULL OR c.skillType <> :type",
+                        Competence.class)
+                .setParameter("type", "lang").getResultList();
+    }
 }

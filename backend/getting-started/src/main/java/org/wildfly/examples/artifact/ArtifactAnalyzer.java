@@ -3,6 +3,7 @@ package org.wildfly.examples.artifact;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.langchain4j.service.UserMessage;
 import dev.langchain4j.service.V;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -27,15 +28,17 @@ public interface ArtifactAnalyzer {
     /**
      * The order of the fields is the order the model writes them in:
      * evidence first, so the verdict follows from it.
+     * Fields must be marked required: langchain4j makes schema fields optional by default,
+     * and the model then writes only the id (a missing boolean becomes false).
      */
     record Assessment(
-            int id,
-            String evidence,
-            boolean demonstrated
+            @JsonProperty(required = true) int id,
+            @JsonProperty(required = true) String evidence,
+            @JsonProperty(required = true) boolean demonstrated
     ) {}
 
     record ExtractionResult(
-            List<Assessment> assessments
+            @JsonProperty(required = true) List<Assessment> assessments
     ) {}
 
     @SystemMessage("""
