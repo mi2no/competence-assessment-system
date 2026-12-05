@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 import org.wildfly.examples.artifact.Artifact;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Entity(name = "analysis")
 public class Analysis {
@@ -25,6 +26,10 @@ public class Analysis {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "artifact_id")
     private Artifact artifact;
+
+    @JsonIgnore
+    @OneToMany(mappedBy = "analysis")
+    private List<Evidence> evidenceList;
 
     public Analysis() {}
 
@@ -48,6 +53,10 @@ public class Analysis {
 
     public Artifact getArtifact() {
         return artifact;
+    }
+
+    public List<Evidence> getEvidenceList() {
+        return evidenceList;
     }
 
     public void setId(int id) {

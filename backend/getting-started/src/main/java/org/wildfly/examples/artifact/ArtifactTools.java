@@ -13,7 +13,7 @@ import java.util.UUID;
 
 @ApplicationScoped
 public class ArtifactTools {
-    private static final int MAX_BYTES = 50_000;
+    public static final int MAX_BYTES = 50_000;
 
     @Inject
     ArtifactStorage storage;

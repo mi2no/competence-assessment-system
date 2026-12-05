@@ -16,7 +16,7 @@ import dev.langchain4j.service.SystemMessage;
 
 /**
  * Checks candidate competences, found by the catalogue search, against a student's solution.
- * The model assesses every candidate; the caller keeps those with {@code demonstrated == true}
+ * The model assesses every candidate; the caller keeps those with {@code verdict == true}
  * whose id is one of the candidates.
  */
 @RegisterAIService(
@@ -26,15 +26,17 @@ import dev.langchain4j.service.SystemMessage;
 public interface ArtifactAnalyzer {
 
     /**
-     * The order of the fields is the order the model writes them in:
-     * evidence first, so the verdict follows from it.
+     * The model must write the evidence before the verdict, so the verdict follows from it.
+     * Ollama orders the properties of a JSON schema alphabetically, whatever order they are
+     * declared in, so the names are chosen to sort in the intended order:
+     * candidate, evidence, verdict. Do not rename them without keeping that order.
      * Fields must be marked required: langchain4j makes schema fields optional by default,
-     * and the model then writes only the id (a missing boolean becomes false).
+     * and the model then writes only some of them (a missing boolean becomes false).
      */
     record Assessment(
-            @JsonProperty(required = true) int id,
+            @JsonProperty(required = true) int candidate,
             @JsonProperty(required = true) String evidence,
-            @JsonProperty(required = true) boolean demonstrated
+            @JsonProperty(required = true) boolean verdict
     ) {}
 
     record ExtractionResult(
@@ -53,10 +55,10 @@ public interface ArtifactAnalyzer {
 
     TASK
     For every candidate, in the given order, return one assessment:
-    - id: the number in brackets, copied exactly.
+    - candidate: the number in brackets, copied exactly.
     - evidence: the function, file or code fragment related to the candidate, in at most 20 words,
       or "none" if the solution contains nothing related to it.
-    - demonstrated: true only if the evidence shows the skill or knowledge the candidate describes.
+    - verdict: true only if the evidence shows the skill or knowledge the candidate describes.
 
     RULES
     - Judge the solution, not the assignment. What the assignment asks for but the solution

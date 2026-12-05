@@ -24,6 +24,19 @@ type Artifact = {
     userId : number
 }
 
+type Competence = {
+    id : number,
+    conceptUri : string,
+    name : string,
+    skillType : string,
+    description : string
+}
+
+type TaskCompetence = {
+    competence : Competence,
+    score : number
+}
+
 async function getTask(id : number) {
     const response = await fetch(`/api/task/get/${id}`);
 
@@ -32,6 +45,12 @@ async function getTask(id : number) {
         creationDate : new Date(t.creationDate),
         dueDate : new Date(t.dueDate)
     } as Task));
+}
+
+async function getTaskCompetencies(taskId : number) {
+    const response = await fetch(`/api/task/competencies/${taskId}`);
+
+    return await response.json() as TaskCompetence[];
 }
 
 async function getSolution(taskId : number) {
@@ -65,6 +84,7 @@ export default function TaskPage() {
     const { id } = useParams<{ id : string }>();
     const intId = id ? parseInt(id) : 0;
     const [task, setTask] = useState<Task | null>(null);
+    const [taskCompetencies, setTaskCompetencies] = useState<TaskCompetence[]>([]);
     const [uploaded, setUploaded] = useState<boolean>(false);
     const [solution, setSolution] = useState<Artifact | null>(null);
 
@@ -72,6 +92,7 @@ export default function TaskPage() {
         if (!id) return;
         
         getTask(intId).then(t => setTask(t));
+        getTaskCompetencies(intId).then(tc => setTaskCompetencies(tc));
         getSolution(intId).then(s => setSolution(s));
     }, []);
 
@@ -93,6 +114,13 @@ export default function TaskPage() {
                     <span>{task.dueDate.toLocaleString()}</span>
                 </div>
                 <div id="content">
+                    <ul id="competencies">
+                        {taskCompetencies.map(
+                            tc => (
+                                <span>{tc.competence.name}</span>
+                            )
+                        )}
+                    </ul>
                     <div id="description">{task.description}</div>
                     <div className="sectionName">
                         <h3>Solution</h3>

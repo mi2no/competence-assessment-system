@@ -5,6 +5,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
 import org.wildfly.examples.artifact.Artifact;
+import org.wildfly.examples.competence.Competence;
 
 import java.time.LocalDateTime;
 
@@ -23,5 +24,17 @@ public class AnalysisRepository {
 
         em.persist(analysis);
         return analysis;
+    }
+
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    public Evidence createEvidence(Analysis analysis, Competence competence, String description) {
+        final Evidence evidence = new Evidence();
+        evidence.setCompetence(competence);
+        evidence.setDescription(description);
+        evidence.setAnalysis(analysis);
+        evidence.setLevel((byte)1);
+
+        em.persist(evidence);
+        return evidence;
     }
 }

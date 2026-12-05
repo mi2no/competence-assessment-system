@@ -606,7 +606,7 @@ Query:%s""",
         if (r.extraction == null || r.extraction.assessments() == null) return List.of();
         final Set<Integer> seen = new HashSet<>();
         return r.extraction.assessments().stream()
-                .filter(a -> a.demonstrated() && r.candidates.contains(a.id()) && seen.add(a.id()))
+                .filter(a -> a.verdict() && r.candidates.contains(a.candidate()) && seen.add(a.candidate()))
                 .toList();
     }
 
@@ -618,7 +618,7 @@ Query:%s""",
         if (r.extraction != null && r.extraction.assessments() != null) {
             final List<ArtifactAnalyzer.Assessment> all = r.extraction.assessments();
             final Set<Integer> assessed = new HashSet<>();
-            for (var a : all) assessed.add(a.id());
+            for (var a : all) assessed.add(a.candidate());
             final long unknown = assessed.stream().filter(id -> !r.candidates.contains(id)).count();
             final long skipped = r.candidates.stream().filter(id -> !assessed.contains(id)).count();
             counts = String.format(" | candidates %d | assessed %d | demonstrated %d",
@@ -640,12 +640,12 @@ Query:%s""",
 
         final StringBuilder t = new StringBuilder("| rank | demonstrated | competence | evidence |\n|---:|:---:|---|---|\n");
         for (var a : r.extraction.assessments()) {
-            final Competence c = competences.get(a.id());
-            final int rank = r.candidates.indexOf(a.id()) + 1;
+            final Competence c = competences.get(a.candidate());
+            final int rank = r.candidates.indexOf(a.candidate()) + 1;
             t.append("| ").append(rank == 0 ? "-" : String.valueOf(rank))
-                    .append(" | ").append(a.demonstrated() ? "**yes**" : "no")
+                    .append(" | ").append(a.verdict() ? "**yes**" : "no")
                     .append(" | ").append(isExpected(r.sample, c) ? "✓ " : "")
-                    .append(c == null ? "?" : c.name.strip()).append(" (").append(a.id()).append(')')
+                    .append(c == null ? "?" : c.name.strip()).append(" (").append(a.candidate()).append(')')
                     .append(" | ").append(a.evidence() == null ? "" : a.evidence().replace("|", "\\|").replace("\n", " "))
                     .append(" |\n");
         }
@@ -653,7 +653,7 @@ Query:%s""",
         if (!r.sample.expected().isEmpty()) {
             final List<String> missing = r.sample.expected().stream()
                     .filter(e -> accepted(r).stream().noneMatch(a -> {
-                        final Competence c = competences.get(a.id());
+                        final Competence c = competences.get(a.candidate());
                         return c != null && matches(e, c);
                     }))
                     .toList();

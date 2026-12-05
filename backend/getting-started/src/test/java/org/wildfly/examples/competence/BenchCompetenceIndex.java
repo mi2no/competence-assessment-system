@@ -37,7 +37,7 @@ public final class BenchCompetenceIndex {
         if (all.isEmpty()) throw new IllegalStateException("The competence table is empty");
 
         // same filter as CompetenceRepository.getAllNoLang (null skill type counts as not "lang")
-        final List<Competence> noLang = all.stream().filter(c -> !"lang".equals(c.skillType)).toList();
+        final List<Competence> noLangProg = all.stream().filter(c -> !"lang".equals(c.skillType) && !"prog".equals(c.skillType)).toList();
 
         final CompetenceIndexer indexer = new CompetenceIndexer();
         // every repository method the indexer calls must be overridden: em is null outside WildFly
@@ -48,8 +48,8 @@ public final class BenchCompetenceIndex {
             }
 
             @Override
-            public List<Competence> getAllNoLang() {
-                return noLang;
+            public List<Competence> getAllNoLangProg() {
+                return noLangProg;
             }
         };
 
@@ -60,7 +60,7 @@ public final class BenchCompetenceIndex {
             System.out.printf("Competence index: loaded from %s%n", cache);
         } else {
             System.out.printf("Competence index: embedding %d of %d competences (without lang) with %s (only on the first run)...%n",
-                    noLang.size(), all.size(), indexer.modelName);
+                    noLangProg.size(), all.size(), indexer.modelName);
             indexer.rebuild();
             if (indexer.store == null) throw new IllegalStateException("Building the competence index failed, see the log above");
 

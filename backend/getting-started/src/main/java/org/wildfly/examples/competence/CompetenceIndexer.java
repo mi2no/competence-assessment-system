@@ -56,7 +56,7 @@ public class CompetenceIndexer {
     public void rebuild() {
         try {
             final long start = System.currentTimeMillis();
-            final List<Competence> all = repository.getAllNoLang();
+            final List<Competence> all = repository.getAllNoLangProg();
             final InMemoryEmbeddingStore<TextSegment> newStore = new InMemoryEmbeddingStore<>();
 
             for (int i = 0; i < all.size(); i += BATCH_SIZE) {
@@ -81,6 +81,8 @@ public class CompetenceIndexer {
         }
     }
 
+    // TODO delete text?? What is the purpose of that field? If it's the same as a competence
+    // description, then it is useless.
     public record Match(int competenceId, String text, double score) {}
 
     public List<Match> search(String text, int maxResults) {

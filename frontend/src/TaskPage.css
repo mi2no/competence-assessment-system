@@ -16,6 +16,26 @@
     min-height: 0;
 }
 
+#competencies {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 10px;
+
+    padding: 0;
+    
+    font-size: .7em;
+    color: var(--subtext0);
+}
+
+#competencies span {
+    padding-inline: 10px;
+    background: var(--base);
+
+    border: 1px solid var(--overlay0);
+    border-radius: 20px;
+}
+
 #analysisPage {
     display: flex;
     flex-direction: column;

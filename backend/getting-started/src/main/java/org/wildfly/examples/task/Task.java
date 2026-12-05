@@ -1,11 +1,13 @@
 package org.wildfly.examples.task;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Entity
 @Table(name = "task")
@@ -37,6 +39,10 @@ public class Task {
     @NotNull
     @Column(name = "course_id")
     public Integer courseId;
+
+    @JsonIgnore
+    @OneToMany(mappedBy = "task")
+    private List<TaskCompetence> competences;
 
     public Task() {}
 
@@ -75,5 +81,9 @@ public class Task {
 
     public Integer getCourseId() {
         return courseId;
+    }
+
+    public List<TaskCompetence> getCompetences() {
+        return competences;
     }
 }
