@@ -1,0 +1,40 @@
+#analysisPage {
+    display: flex;
+    flex-direction: column;
+
+    gap: 20px;
+
+    min-height: 0;
+}
+
+#analysisPage #analysisDescription {
+    display: flex;
+    flex-direction: column;
+
+    min-height: 0;
+    overflow: auto;
+
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: justify;
+    padding: 20px;
+    gap: 10px;
+    padding-left: 40px;
+}
+
+#analysisPage #competencies {
+    flex: 1;
+}
+
+#analysisPage #competencies ul {
+    padding: 20px;
+}
+
+#analysisPage .evidence span {
+    font-weight: 600;
+}
+
+#analysisPage .evidence {
+    display: flex;
+    flex-direction: column;
+}

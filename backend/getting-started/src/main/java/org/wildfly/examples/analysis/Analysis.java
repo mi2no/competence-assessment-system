@@ -16,7 +16,7 @@ public class Analysis {
     private int id;
 
     @NotBlank
-    private String description;
+    private String description; // TODO maybe rename to `observations`?
 
     @JsonFormat(shape = JsonFormat.Shape.STRING)
     @Column(name = "creation_date")

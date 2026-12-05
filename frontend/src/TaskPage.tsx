@@ -24,7 +24,7 @@ type Artifact = {
     userId : number
 }
 
-type Competence = {
+export type Competence = {
     id : number,
     conceptUri : string,
     name : string,
@@ -117,7 +117,7 @@ export default function TaskPage() {
                     <ul id="competencies">
                         {taskCompetencies.map(
                             tc => (
-                                <span>{tc.competence.name}</span>
+                                <span key={tc.competence.id}>{tc.competence.name}</span>
                             )
                         )}
                     </ul>

@@ -1,9 +1,17 @@
 import { useEffect, useState } from "react";
 
+import './AnalysisView.css'
+
 type Analysis = {
     id : number,
-	description : string,
+	description : string[],
 	creationDate : Date
+}
+
+type EvidenceDTO = {
+    description : string,
+    competenceId : number,
+    competenceName : string
 }
 
 async function getAnalysis(artifactId : number) {
@@ -13,8 +21,17 @@ async function getAnalysis(artifactId : number) {
 
     return await response.json().then(a => ({
         ...a,
+        description : a.description.split('\n'),
         creationDate : new Date(a.creationDate)
     } as Analysis))
+}
+
+async function getEvidence(analysisId : number) {
+    const response = await fetch(`/api/analysis/${analysisId}/evidence`);
+
+    if (!response.ok) return [];
+
+    return await response.json() as EvidenceDTO[];
 }
 
 async function getState(artifactId : number) {
@@ -29,6 +46,7 @@ async function getState(artifactId : number) {
 export default function AnalysisView({ artifactId } : { artifactId : number }) {
     const [state, setState] = useState<string | null>(null);
     const [analysis, setAnalysis] = useState<Analysis | null>(null);
+    const [evidence, setEvidence] = useState<EvidenceDTO[]>([]);
 
     useEffect(() => {
         getState(artifactId).then(s => setState(s));
@@ -39,7 +57,10 @@ export default function AnalysisView({ artifactId } : { artifactId : number }) {
             getAnalysis(artifactId).then(a => {
                 console.log(a);
                 setAnalysis(a);
-    });
+
+                if (a !== null)
+                    getEvidence(a.id).then(e => setEvidence(e));
+            });
     }, [state]);
 
     return (
@@ -54,8 +75,28 @@ export default function AnalysisView({ artifactId } : { artifactId : number }) {
                         }
                     </>
                 }
-                </div>
-            {analysis !== null && <div className="analysisDescription">{analysis.description}</div>}
+            </div>
+            <ul id="analysisDescription">
+            {
+                analysis !== null && 
+                analysis.description.map((d, id) => (
+                    <li key={id}>{d}</li>
+                ))
+            }
+            </ul>
+            <section id="competencies">
+                <h3>Competencies</h3>
+                <ul>
+                {
+                    evidence.map(e => (
+                        <div className="evidence" key={e.competenceId}>
+                            <span>{e.competenceName}</span>
+                            {e.description}
+                        </div>
+                    ))
+                }
+                </ul>
+            </section>
         </>
     )
 }
