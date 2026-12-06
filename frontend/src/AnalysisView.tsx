@@ -89,10 +89,10 @@ export default function AnalysisView({ artifactId } : { artifactId : number }) {
                 <ul>
                 {
                     evidence.map(e => (
-                        <div className="evidence" key={e.competenceId}>
+                        <li className="evidence" key={e.competenceId}>
                             <span>{e.competenceName}</span>
                             {e.description}
-                        </div>
+                        </li>
                     ))
                 }
                 </ul>

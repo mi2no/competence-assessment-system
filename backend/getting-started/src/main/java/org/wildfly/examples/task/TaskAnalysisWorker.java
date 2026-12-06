@@ -105,7 +105,7 @@ public class TaskAnalysisWorker {
         final int topK = 20;
 
         String[] description; // The generated description in English divided by sentences
-        String competencies; // A list of *possibly* required competencies to solve the task
+        String[] competencies; // A list of *possibly* required competencies to solve the task
         // TODO maybe competencies should also be split????
 
         try {
@@ -115,7 +115,7 @@ public class TaskAnalysisWorker {
         }
 
         try {
-            competencies = describer.listSkills(item.getDescription());
+            competencies = describer.listSkills(item.getDescription()).split("\n");
         } catch (Exception e) {
             throw new Exception(); //TODO replace with a dedicated Describer Exception
         }
@@ -143,19 +143,30 @@ Query:%s""",
                     .map(e -> new Match(e.getKey(), e.getValue()))
                     .sorted(Comparator.comparingDouble(Match::score).reversed()).toList();
         }
-
-        final List<Match> fromCompetencies = competencies.startsWith("ERROR:")
-                ? List.of()
-                : indexer.search(
-                    String.format("""
-Instruct:Given a list of competencies, retrieve competencies that are similar, or are a part of them
-Query:%s""",
-                            competencies),
-                    topK)
-                .stream().map(e -> new Match(e.competenceId(), e.score()))
-                .sorted(Comparator.comparingDouble(Match::score).reversed()).toList();
-
         competenceMap.clear();
+
+        final List<Match> fromCompetencies;
+        {
+            for (String s : competencies) {
+                if (s.isBlank()) continue;
+
+                final List<Match> matches = indexer.search(
+                                String.format("""
+Instruct:Given a competence, retrieve competencies that are similar, or are a part of it
+Query:%s""",
+                                        s), topK)
+                        .stream().map(e -> new Match(e.competenceId(), e.score()))
+                        .sorted(Comparator.comparingDouble(Match::score).reversed()).toList();
+
+                RRF(matches, competenceMap, 1);
+            }
+
+            fromCompetencies = competenceMap.entrySet().stream()
+                    .map(e -> new Match(e.getKey(), e.getValue()))
+                    .sorted(Comparator.comparingDouble(Match::score).reversed()).toList();
+        }
+        competenceMap.clear();
+
         RRF(fromDescription, competenceMap, .4);
         RRF(fromCompetencies, competenceMap, .6);
 

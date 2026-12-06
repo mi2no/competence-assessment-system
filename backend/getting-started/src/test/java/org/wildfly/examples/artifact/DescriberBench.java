@@ -78,14 +78,18 @@ public class DescriberBench {
             int competenceId,
             Double descriptionScore, Double descriptionDivScore,
             Double assignmentRawScore, Double assignmentDescriptionScore,
-            Double assignmentDescriptionDivScore, Double assignmentCompetenciesScore
+            Double assignmentDescriptionDivScore, Double assignmentCompetenciesScore,
+            Double assignmentCompetenciesDivScore
     ) {
         double best() {
             return Math.max(
                         Math.max(
                             Math.max(
                                     Math.max(
-                                            descriptionScore == null ? 0 : descriptionScore,
+                                            Math.max(
+                                                    descriptionScore == null ? 0 : descriptionScore,
+                                                    assignmentCompetenciesDivScore == null ? 0 : assignmentCompetenciesDivScore
+                                            ),
                                             assignmentDescriptionDivScore == null ? 0 : assignmentDescriptionDivScore
                                     ),
                                     assignmentRawScore == null ? 0 : assignmentRawScore
@@ -443,6 +447,28 @@ Instruct:Given a list of competencies, retrieve competencies that are similar, o
 Query:%s""",
                             r.assignmentComp), topK);
 
+            final List<CompetenceIndexer.Match> fromAssignmentCompDivided;
+            {
+                final Map<Integer, Double> competenceMap = new HashMap<>();
+                final String[] divided = r.assignmentComp.split("\n");
+
+                for (String s : divided) {
+                    if (s.isBlank()) continue;
+
+                    final List<CompetenceIndexer.Match> matches = catalogue.indexer().search(
+                            String.format("""
+Instruct:Given a competence, retrieve competencies that are similar, or are a part of it
+Query:%s""",
+                                    s), topK);
+
+                    RRF(matches, competenceMap, 1);
+                }
+
+                fromAssignmentCompDivided = competenceMap.entrySet().stream()
+                        .map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue()))
+                        .sorted(Comparator.comparingDouble(CompetenceIndexer.Match::score).reversed()).limit(topK).toList();
+            }
+
             final List<CompetenceIndexer.Match> fromDescription = r.description.startsWith("ERROR:")
                     ? List.of()
                     : catalogue.indexer().search(
@@ -474,8 +500,9 @@ Query:%s""",
             }
 
             final MergeResult result = merge(
-                    fromDescription, fromDescriptionDivided, fromAssignmentRaw, fromAssignmentDesc, fromAssignmentDescriptionDivided, fromAssignmentComp,
-                    new double[]{0, 1, 0, 0, .5, .8}, 20
+                    fromDescription, fromDescriptionDivided, fromAssignmentRaw,
+                    fromAssignmentDesc, fromAssignmentDescriptionDivided, fromAssignmentComp,
+                    fromAssignmentCompDivided, new double[]{0, 1, 0, 0, .4, 0, .6}, 20
             );
 
             r.hits.addAll(result.merged);
@@ -495,11 +522,13 @@ Query:%s""",
     static MergeResult merge(List<CompetenceIndexer.Match> fromDescription, List<CompetenceIndexer.Match> fromDescriptionDiv,
                            List<CompetenceIndexer.Match> fromAssignmentRaw, List<CompetenceIndexer.Match> fromAssignmentDesc,
                            List<CompetenceIndexer.Match> fromAssignmentDescDiv, List<CompetenceIndexer.Match> fromAssignmentComp,
+                           List<CompetenceIndexer.Match> fromAssignmentCompDiv,
                            double[] weights, int limit) {
         final Map<Integer, Double[]> scores = new LinkedHashMap<>();
 
         final List<CompetenceIndexer.Match>[] lists = new List[]{
-                fromDescription, fromDescriptionDiv, fromAssignmentRaw, fromAssignmentDesc, fromAssignmentDescDiv, fromAssignmentComp
+                fromDescription, fromDescriptionDiv, fromAssignmentRaw,
+                fromAssignmentDesc, fromAssignmentDescDiv, fromAssignmentComp, fromAssignmentCompDiv
         };
 
         for (int i = 0; i < lists.length; ++i) {
@@ -540,7 +569,7 @@ Query:%s""",
 
         return new MergeResult (
                 scores.entrySet().stream()
-                .map(e -> new Hit(e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2], e.getValue()[3], e.getValue()[4], e.getValue()[5]))
+                .map(e -> new Hit(e.getKey(), e.getValue()[0], e.getValue()[1], e.getValue()[2], e.getValue()[3], e.getValue()[4], e.getValue()[5], e.getValue()[6]))
                 .sorted(Comparator.comparingDouble(Hit::best).reversed())
                 .toList(),
                 finalMerge.entrySet().stream()
@@ -713,7 +742,7 @@ Query:%s""",
     /** Markdown table; ✓ marks competences listed in expected.txt. */
     static String competenceTable(Result r, Map<Integer, Competence> competences) {
         final StringBuilder t = new StringBuilder(
-                "| solutionDescription | solutionDescriptionDiv | assignmentRaw | assignmentDesc | assignmentDescDiv | assignmentComp | competence |\n|---:|---:|---:|---:|---:|---:|---|\n"
+                "| solutionDescription | solutionDescriptionDiv | assignmentRaw | assignmentDesc | assignmentDescDiv | assignmentComp | assignmentCompDiv | competence |\n|---:|---:|---:|---:|---:|---:|---:|---|\n"
         );
         for (Hit h : r.hits) {
             final Competence c = competences.get(h.competenceId());
@@ -723,6 +752,7 @@ Query:%s""",
                     .append(" | ").append(score(h.assignmentDescriptionScore()))
                     .append(" | ").append(score(h.assignmentDescriptionDivScore()))
                     .append(" | ").append(score(h.assignmentCompetenciesScore()))
+                    .append(" | ").append(score(h.assignmentCompetenciesDivScore()))
                     .append(" | ").append(isExpected(r.sample, c) ? "✓ " : "")
                     .append(c == null ? "?" : c.name).append(" (").append(h.competenceId()).append(") |\n");
         }
