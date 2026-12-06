@@ -135,12 +135,12 @@ public class ArtifactAnalysisWorker {
 
         final String description = describer.describe(task.getDescription(), structure.toString(), params);
 
-        final List<CompetenceIndexer.Match> fromDescriptionDivided;
+        //final List<CompetenceIndexer.Match> fromDescriptionDivided;
         {
             final String[] divided = description.split("\n");
 
             for (String s : divided) {
-                if (s.isEmpty()) continue;
+                if (s.isBlank()) continue;
 
                 final List<CompetenceIndexer.Match> matches = indexer.search(
                         String.format("""
@@ -151,10 +151,16 @@ Query:%s""",
                 RRF(matches, competenceMap, 1);
             }
 
-            fromDescriptionDivided  = competenceMap.entrySet().stream()
+            /*fromDescriptionDivided  = competenceMap.entrySet().stream()
                     .map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue()))
                     .sorted(Comparator.comparingDouble(CompetenceIndexer.Match::score).reversed())
-                    .limit(topK).toList();
+                    .limit(topK).toList();*/
+
+            competenceMap.entrySet().stream()
+                    .sorted(Map.Entry.comparingByValue())
+                    .limit(competenceMap.size() - topK).forEach(
+                            e -> competenceMap.remove(e.getKey())
+                    );
         }
 
         // The score here doesn't actually make any sense
@@ -169,17 +175,21 @@ Query:%s""",
 
         // Final prompt assembly
         final StringBuilder catalogue = new StringBuilder();
-        for (var match : competenceMap.entrySet()) {
-            final int id = match.getKey();
-            final Competence c = em.find(Competence.class, id);
+        competenceMap.entrySet().stream()
+                .sorted(Map.Entry.<Integer, Double>comparingByValue().reversed())
+                .forEach(
+                        match -> {
+                            final int id = match.getKey();
+                            final Competence c = em.find(Competence.class, id);
 
-            System.out.println(c.name);
-            catalogue.append('[').append(id).append("] ").append(c.name.strip());
+                            System.out.println(c.name);
+                            catalogue.append('[').append(id).append("] ").append(c.name.strip());
 
-            final String first = firstSentence(c.description);
-            if (!first.isEmpty()) catalogue.append(": ").append(first);
-            catalogue.append('\n');
-        }
+                            final String first = firstSentence(c.description);
+                            if (!first.isEmpty()) catalogue.append(": ").append(first);
+                            catalogue.append('\n');
+                        }
+                );
 
         final StringBuilder solution = new StringBuilder();
         for (var file : files) {
@@ -191,7 +201,7 @@ Query:%s""",
 
                 try (final InputStream stream = data.stream()) {
                     final byte[] bytes = stream.readNBytes(ArtifactTools.MAX_BYTES + 1);
-                    final boolean truncated = bytes.length > ArtifactTools.MAX_BYTES;
+                    //final boolean truncated = bytes.length > ArtifactTools.MAX_BYTES;
 
                     content = new String(bytes, 0, Math.min(bytes.length, ArtifactTools.MAX_BYTES), StandardCharsets.UTF_8);
                 }
@@ -209,11 +219,18 @@ Query:%s""",
         final ArtifactAnalyzer.ExtractionResult result =
                 analyzer.analyze(catalogue.toString(), task.getDescription(), solution.toString());
 
-        for (var entry : result.assessments()) {
-            if (!entry.verdict()) continue;
+        if (result != null) {
+            for (var entry : result.assessments()) {
+                if (!entry.verdict()) continue;
 
-            final Competence c = em.find(Competence.class, entry.candidate());
-            analysisRepo.createEvidence(analysis, c, entry.evidence());
+                if (!competenceMap.containsKey(entry.candidate())) {
+                    System.out.printf("Found made-up competence %d\n", entry.candidate());
+                    continue;
+                }
+
+                final Competence c = em.find(Competence.class, entry.candidate());
+                analysisRepo.createEvidence(analysis, c, entry.evidence());
+            }
         }
     }
 }

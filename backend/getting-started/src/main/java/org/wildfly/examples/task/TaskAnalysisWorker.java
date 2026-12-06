@@ -126,7 +126,7 @@ public class TaskAnalysisWorker {
         final List<Match> fromDescription;
         {
             for (String s : description) {
-                if (s.isEmpty()) continue;
+                if (s.isBlank()) continue;
 
                 final List<Match> matches = indexer.search(
                         String.format("""
