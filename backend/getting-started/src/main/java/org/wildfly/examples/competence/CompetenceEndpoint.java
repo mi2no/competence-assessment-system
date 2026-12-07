@@ -11,6 +11,7 @@ import jakarta.ws.rs.core.Response;
 import org.wildfly.examples.task.Task;
 
 import java.util.List;
+import java.util.Set;
 import java.util.logging.Level;
 
 import static dev.langchain4j.cdi.plugin.CommonLLMPluginCreator.LOGGER;
@@ -44,6 +45,17 @@ public class CompetenceEndpoint {
 
         return competence == null ?
                 Response.status(Response.Status.NOT_FOUND).build() : Response.ok().entity(competence).build();
+    }
+
+    @GET
+    @Path("/altNames/{id}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getCompetenceAltNames(@PathParam("id") Integer id) {
+        final List<String> altNames =
+                em.createQuery("SELECT alt FROM Competence c JOIN c.altNames alt WHERE c.id = ?1", String.class)
+                        .setParameter(1, id).getResultList();
+
+        return Response.ok().entity(altNames).build();
     }
 
     @Inject

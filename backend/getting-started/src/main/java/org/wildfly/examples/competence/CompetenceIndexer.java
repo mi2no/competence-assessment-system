@@ -53,6 +53,11 @@ public class CompetenceIndexer {
         executor.submit(this::rebuild);
     }
 
+    /** The text embedded for a competence. The bench hashes it to know when its cached index is stale. */
+    public static String indexText(Competence c) {
+        return c.name + ": " + Objects.toString(c.description, "");
+    }
+
     public void rebuild() {
         try {
             final long start = System.currentTimeMillis();
@@ -63,9 +68,7 @@ public class CompetenceIndexer {
                 final List<Competence> batch = all.subList(i, Math.min(i + BATCH_SIZE, all.size()));
 
                 final List<TextSegment> segments = batch.stream()
-                        .map(c -> TextSegment.from(
-                                c.name + ": " + Objects.toString(c.description, ""),
-                                new Metadata().put("competenceId", c.id)))
+                        .map(c -> TextSegment.from(indexText(c), new Metadata().put("competenceId", c.id)))
                         .toList();
                 final List<String> ids = batch.stream().map(c -> "competence-" + c.id).toList();
                 final List<Embedding> embeddings = embeddingModel.embedAll(segments).content();

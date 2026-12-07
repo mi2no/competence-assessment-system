@@ -88,8 +88,10 @@ public final class BenchCompetenceIndex {
              ResultSet rs = statement.executeQuery(
                      "SELECT id, concept_uri, name, skill_type, description FROM competence ORDER BY id")) {
             while (rs.next()) {
-                result.add(new Competence(rs.getInt("id"), rs.getString("concept_uri"), rs.getString("name"),
-                        rs.getString("skill_type"), rs.getString("description")));
+                final Competence c = new Competence(rs.getInt("id"), rs.getString("concept_uri"), rs.getString("name"),
+                        rs.getString("skill_type"), rs.getString("description"));
+                //c.altNames = rs.getString("alt_names");
+                result.add(c);
             }
         }
         return result;
@@ -130,7 +132,8 @@ public final class BenchCompetenceIndex {
         final MessageDigest digest = MessageDigest.getInstance("SHA-256");
         digest.update(model.getBytes(StandardCharsets.UTF_8));
         for (Competence c : all) {
-            digest.update(("\n" + c.id + "\t" + c.skillType + "\t" + c.name + ": " + Objects.toString(c.description, ""))
+            // the exact embedded text, so a change of the indexed fields gives a new cache file
+            digest.update(("\n" + c.id + "\t" + c.skillType + "\t" + CompetenceIndexer.indexText(c))
                     .getBytes(StandardCharsets.UTF_8));
         }
         return HexFormat.of().formatHex(digest.digest()).substring(0, 16);
