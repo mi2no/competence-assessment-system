@@ -14,10 +14,12 @@ import org.jboss.resteasy.plugins.providers.multipart.MultipartFormDataInput;
 import org.wildfly.examples.artifact.Artifact;
 import org.wildfly.examples.artifact.ArtifactQueue;
 import org.wildfly.examples.artifact.ArtifactStorage;
+import org.wildfly.examples.competence.Competence;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -36,6 +38,9 @@ public class TaskEndpoint {
 
     @Inject
     Event<QueuedArtifact> queued;
+
+    @Inject
+    Event<Task> taskQueued;
 
     @GET
     @Path("/get")
@@ -82,7 +87,31 @@ public class TaskEndpoint {
         );
 
         em.persist(task);
+        em.persist(new TaskQueue(task, TaskQueue.State.WAITING));
+        taskQueued.fire(task);
+
         return Response.ok().build();
+    }
+
+    public record CompetenceDTO (
+            Competence competence,
+            double score
+    ) {}
+
+    @GET
+    @Path("/competencies/{id}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getTaskCompetencies(@PathParam("id") int id) {
+        final List<TaskCompetence> taskCompetence =
+            em.createQuery("SELECT tc FROM task_competence tc JOIN FETCH tc.competence WHERE tc.task.id = :id", TaskCompetence.class)
+                    .setParameter("id", id).getResultList();
+
+        final List<CompetenceDTO> competencies = taskCompetence.stream()
+                .map(e -> new CompetenceDTO(e.getCompetence(), e.getScore()))
+                .sorted(Comparator.comparingDouble(CompetenceDTO::score).reversed())
+                .toList();
+
+        return Response.ok().entity(competencies).build();
     }
 
     @GET

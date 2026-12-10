@@ -4,6 +4,7 @@ import { useParams } from "react-router-dom";
 import ArtifactView from "./ArtifactView.tsx";
 
 import './TaskPage.css'
+import AnalysisView from "./AnalysisView.tsx";
 
 export type Task = {
     id : number,
@@ -23,6 +24,19 @@ type Artifact = {
     userId : number
 }
 
+export type Competence = {
+    id : number,
+    conceptUri : string,
+    name : string,
+    skillType : string,
+    description : string
+}
+
+type TaskCompetence = {
+    competence : Competence,
+    score : number
+}
+
 async function getTask(id : number) {
     const response = await fetch(`/api/task/get/${id}`);
 
@@ -31,6 +45,12 @@ async function getTask(id : number) {
         creationDate : new Date(t.creationDate),
         dueDate : new Date(t.dueDate)
     } as Task));
+}
+
+async function getTaskCompetencies(taskId : number) {
+    const response = await fetch(`/api/task/competencies/${taskId}`);
+
+    return await response.json() as TaskCompetence[];
 }
 
 async function getSolution(taskId : number) {
@@ -60,38 +80,29 @@ async function submitSolution(form : HTMLFormElement, taskId : number) {
     console.log(result);
 }
 
-async function getArtifactState(id : number) {
-    const response = await fetch(`/api/artifact/${id}/state`);
-
-    if (!response.ok) return null;
-
-    const state : string = await response.json();
-    return state;
-}
-
 export default function TaskPage() {
     const { id } = useParams<{ id : string }>();
+    const intId = id ? parseInt(id) : 0;
     const [task, setTask] = useState<Task | null>(null);
+    const [taskCompetencies, setTaskCompetencies] = useState<TaskCompetence[]>([]);
+    const [uploaded, setUploaded] = useState<boolean>(false);
     const [solution, setSolution] = useState<Artifact | null>(null);
-    const [artifactState, setArtifactState] = useState<string | null>(null);
-
-    let intId = 0;
 
     useEffect(() => {
         if (!id) return;
         
-        intId = parseInt(id);
-        
         getTask(intId).then(t => setTask(t));
+        getTaskCompetencies(intId).then(tc => setTaskCompetencies(tc));
         getSolution(intId).then(s => setSolution(s));
     }, []);
 
     useEffect(() => {
-        if (solution != null)
-            getArtifactState(solution.id).then(s => setArtifactState(s));
-    }, [solution]);
+        if (!uploaded || !id) return;
 
-    if (task == null) return <>Loading</>;
+        getSolution(intId).then(s => setSolution(s));
+    }, [uploaded]);
+
+    if (task === null) return <>Loading</>;
 
     return (
         <div id="assignmentPage">
@@ -103,6 +114,13 @@ export default function TaskPage() {
                     <span>{task.dueDate.toLocaleString()}</span>
                 </div>
                 <div id="content">
+                    <ul id="competencies">
+                        {taskCompetencies.map(
+                            tc => (
+                                <span key={tc.competence.id}>{tc.competence.name}</span>
+                            )
+                        )}
+                    </ul>
                     <div id="description">{task.description}</div>
                     <div className="sectionName">
                         <h3>Solution</h3>
@@ -118,7 +136,7 @@ export default function TaskPage() {
                         (
                             <form onSubmit={d => {
                                 d.preventDefault();
-                                submitSolution(d.target, intId);
+                                submitSolution(d.target, intId).then(() => setUploaded(true));
                             }}>
                                 <input type="file" name="files" multiple required/>
                                 <input type="submit"/>
@@ -133,16 +151,8 @@ export default function TaskPage() {
                     }
                 </div>
             </section>
-            <section>
-                <div className="sectionName">
-                    <h2>Analysis</h2>
-                    {artifactState !== null && 
-                        <>
-                        &middot;
-                        <span>{artifactState}</span>
-                        </>
-                    }
-                </div>
+            <section id="analysisPage">
+                {solution !== null && <AnalysisView artifactId={solution.id}/>}
             </section>
         </div>
     )

@@ -1,16 +1,39 @@
 #assignmentPage {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+
+    height: 100%;
 }
 
 #taskPage {
     display: flex;
     flex-direction: column;
 
-    align-items: baseline;
+    align-items: stretch;
 
     font-family: var(--plus-jakarta-sans);
+    min-height: 0;
+}
+
+#taskPage #competencies {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 10px;
+
+    padding: 0;
+    
+    font-size: .7em;
+    color: var(--subtext0);
+}
+
+#taskPage #competencies span {
+    padding-inline: 10px;
+    background: var(--base);
+
+    border: 1px solid var(--overlay0);
+    border-radius: 20px;
 }
 
 #taskPage #dates {
@@ -24,11 +47,12 @@
     display: inherit;
     flex-direction: inherit;
 
-    align-items: inherit;
-    align-self: stretch;
-
     padding: 20px;
     gap: 20px;
+
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
 }
 
 #taskPage code {

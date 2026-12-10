@@ -1,0 +1,52 @@
+#analysisPage {
+    display: flex;
+    flex-direction: column;
+
+    gap: 20px;
+
+    min-height: 0;
+    overflow: auto;
+}
+
+#analysisPage #analysisDescription {
+    display: flex;
+    flex-direction: column;
+
+    min-height: 0;
+    overflow: auto;
+
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: justify;
+    padding: 20px;
+    gap: 10px;
+    padding-left: 40px;
+}
+
+#analysisPage #competencies {
+    flex: 1;
+}
+
+#analysisPage #competencies ul {
+    display: flex;
+    flex-direction: column;
+
+    padding: 20px;
+    gap: 20px;
+}
+
+#analysisPage .evidence {
+    display: flex;
+    flex-direction: column;
+
+    background-color: var(--base);
+
+    border: 1px solid var(--surface0);
+    border-radius: 10px;
+
+    padding: 10px;
+}
+
+#analysisPage .evidence span {
+    font-weight: 600;
+}

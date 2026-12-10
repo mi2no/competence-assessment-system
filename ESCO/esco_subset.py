@@ -92,3 +92,10 @@ save(skills_hierarchy, "skillsHierarchy")
 
 
 save(skills_subset[["conceptUri", "skillType", "preferredLabel", "description"]], "competence", True)
+
+alt_labels = skills_subset.assign(
+    altLabels=skills_subset["altLabels"].str.split('\n')
+).explode("altLabels").reset_index(names="competence_id")
+alt_labels = alt_labels[alt_labels["altLabels"] != ""]
+
+save(alt_labels[["competence_id", "altLabels"]], "alt_names")
