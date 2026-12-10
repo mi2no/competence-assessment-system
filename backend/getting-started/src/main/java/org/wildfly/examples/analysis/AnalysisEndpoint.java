@@ -27,7 +27,7 @@ public class AnalysisEndpoint {
     @Produces(MediaType.APPLICATION_JSON)
     public Response getAnalysisEvidence(@PathParam("id") int id) {
         final List<Evidence> evidences =
-                em.createQuery("SELECT e FROM evidence e JOIN FETCH analysis, Competence WHERE e.analysis.id = :id", Evidence.class)
+                em.createQuery("SELECT e FROM Evidence e JOIN FETCH Analysis, Competence WHERE e.analysis.id = :id", Evidence.class)
                         .setParameter("id", id).getResultList();
 
         final List<EvidenceDTO> evidenceDTOS = evidences.stream()

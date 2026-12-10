@@ -9,7 +9,8 @@ import org.wildfly.examples.artifact.Artifact;
 import java.time.LocalDateTime;
 import java.util.List;
 
-@Entity(name = "analysis")
+@Entity
+@Table(name = "analysis")
 public class Analysis {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -5,7 +5,8 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import org.wildfly.examples.competence.Competence;
 
-@Entity(name = "evidence")
+@Entity
+@Table(name = "evidence")
 public class Evidence {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -75,7 +75,7 @@ public class ArtifactEndpoint {
     @Produces(MediaType.APPLICATION_JSON)
     public Response getAnalysis(@PathParam("id") int id) {
         final Analysis analysis =
-                em.createQuery("SELECT a FROM analysis a JOIN FETCH a.artifact WHERE a.artifact.id = :id", Analysis.class)
+                em.createQuery("SELECT a FROM Analysis a JOIN FETCH a.artifact WHERE a.artifact.id = :id", Analysis.class)
                         .setParameter("id", id).getSingleResultOrNull();
 
         if (analysis == null) return Response.status(Response.Status.NOT_FOUND).build();

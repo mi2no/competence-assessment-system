@@ -6,7 +6,8 @@ import org.wildfly.examples.competence.Competence;
 import java.io.Serializable;
 import java.util.Objects;
 
-@Entity(name = "task_competence")
+@Entity
+@Table(name = "task_competence")
 public class TaskCompetence {
     @Embeddable
     public static class TaskCompetenceId implements Serializable {

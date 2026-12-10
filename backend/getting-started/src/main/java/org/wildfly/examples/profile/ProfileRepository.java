@@ -29,7 +29,7 @@ public class ProfileRepository {
             SELECT new CompetenceProgress(
                     c.id, c.name, COUNT(distinct a.id), MIN(a.date), MAX(a.date)
             )
-            FROM evidence e
+            FROM Evidence e
             JOIN e.analysis an
             JOIN an.artifact a
             JOIN e.competence c
