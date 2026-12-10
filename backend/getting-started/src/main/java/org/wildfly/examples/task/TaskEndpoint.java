@@ -103,7 +103,7 @@ public class TaskEndpoint {
     @Produces(MediaType.APPLICATION_JSON)
     public Response getTaskCompetencies(@PathParam("id") int id) {
         final List<TaskCompetence> taskCompetence =
-            em.createQuery("SELECT tc FROM task_competence tc JOIN FETCH tc.competence WHERE tc.task.id = :id", TaskCompetence.class)
+            em.createQuery("SELECT tc FROM TaskCompetence tc JOIN FETCH tc.competence WHERE tc.task.id = :id", TaskCompetence.class)
                     .setParameter("id", id).getResultList();
 
         final List<CompetenceDTO> competencies = taskCompetence.stream()

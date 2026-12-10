@@ -7,7 +7,6 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
-import jakarta.ws.rs.core.Response;
 
 import java.util.List;
 
@@ -25,16 +24,16 @@ public class AnalysisEndpoint {
     @GET
     @Path("/{id}/evidence")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getAnalysisEvidence(@PathParam("id") int id) {
-        final List<Evidence> evidences =
-                em.createQuery("SELECT e FROM Evidence e JOIN FETCH Analysis, Competence WHERE e.analysis.id = :id", Evidence.class)
-                        .setParameter("id", id).getResultList();
-
-        final List<EvidenceDTO> evidenceDTOS = evidences.stream()
-                .map(e ->
-                        new EvidenceDTO(e.getDescription(), e.getCompetence().id, e.getCompetence().name)
-                ).toList();
-
-        return Response.ok().entity(evidenceDTOS).build();
+    public List<EvidenceDTO> getAnalysisEvidence(@PathParam("id") int id) {
+        return em.createQuery("""
+                SELECT new org.wildfly.examples.analysis.AnalysisEndpoint$EvidenceDTO(
+                        e.description, c.id, c.name
+                )
+                FROM Evidence e
+                JOIN e.competence c
+                WHERE e.analysis.id = :id
+                """, EvidenceDTO.class)
+                .setParameter("id", id)
+                .getResultList();
     }
 }

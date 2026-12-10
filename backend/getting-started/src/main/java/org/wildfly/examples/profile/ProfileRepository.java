@@ -17,7 +17,7 @@ public class ProfileRepository {
     public record CompetenceProgress (
             int competenceId,
             String competenceName,
-            long evidenceCount,
+            long artifactCount,
             @JsonFormat(shape = JsonFormat.Shape.STRING)
             LocalDateTime firstEvidence,
             @JsonFormat(shape = JsonFormat.Shape.STRING)
@@ -26,7 +26,7 @@ public class ProfileRepository {
 
     public List<CompetenceProgress> competenceProgress(int userId) {
         return em.createQuery("""     
-            SELECT new CompetenceProgress(
+            SELECT new org.wildfly.examples.profile.ProfileRepository$CompetenceProgress(
                     c.id, c.name, COUNT(distinct a.id), MIN(a.date), MAX(a.date)
             )
             FROM Evidence e

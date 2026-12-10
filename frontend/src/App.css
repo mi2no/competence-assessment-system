@@ -21,3 +21,6 @@ main {
   padding: 10px;
   overflow: auto;
 }
+nav a {
+  display: flex;
+}
