@@ -1,7 +1,240 @@
 form#newAssignment {
     display: flex;
     flex-direction: column;
-    
-    gap: 20px;
+    gap: 16px;
+
+    max-width: 900px;
     padding: 20px;
+
+    font-family: var(--plus-jakarta-sans);
+}
+
+/* ---- header ---- */
+
+.assignment-header h1 {
+    margin: 0 0 4px;
+    font-size: 1.6rem;
+    color: var(--text-h);
+}
+
+.assignment-header p {
+    color: var(--subtext0);
+    font-size: 0.9rem;
+}
+
+/* ---- card & fields ---- */
+
+.assignment-card {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+
+    padding: 24px;
+    background-color: var(--base);
+    border: solid 1px var(--crust);
+    border-radius: 10px;
+}
+
+#newAssignment .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+#newAssignment .field-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 20px;
+}
+
+#newAssignment .field-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+#newAssignment label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--subtext1);
+}
+
+#newAssignment input,
+#newAssignment textarea {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10px 12px;
+
+    font: inherit;
+    font-size: 0.95rem;
+    color: var(--text-h);
+    background-color: var(--mantle);
+
+    border: solid 1px var(--surface0);
+    border-radius: 8px;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+#newAssignment textarea {
+    min-height: 320px;
+    resize: vertical;
+
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    line-height: 1.55;
+    tab-size: 4;
+}
+
+#newAssignment input::placeholder,
+#newAssignment textarea::placeholder {
+    color: var(--overlay0);
+}
+
+#newAssignment input:focus,
+#newAssignment textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-bg);
+}
+
+#newAssignment [aria-invalid="true"] {
+    border-color: #d20f39;
+}
+
+.field-hint,
+.field-error {
+    font-size: 0.8rem;
+}
+
+.field-hint {
+    color: var(--subtext0);
+}
+
+.field-error {
+    color: #d20f39;
+}
+
+@media (prefers-color-scheme: dark) {
+    #newAssignment [aria-invalid="true"] { border-color: #e78284; }
+    .field-error { color: #e78284; }
+}
+
+/* ---- markdown / preview toggle ---- */
+
+.segmented {
+    display: inline-flex;
+    padding: 3px;
+    gap: 2px;
+
+    background-color: var(--mantle);
+    border: solid 1px var(--surface0);
+    border-radius: 8px;
+}
+
+.segmented button {
+    padding: 4px 12px;
+
+    font: inherit;
+    font-size: 0.8rem;
+    color: var(--subtext0);
+    background: none;
+
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.segmented button:hover {
+    color: var(--text-h);
+}
+
+.segmented button[aria-selected="true"] {
+    color: var(--text-h);
+    background-color: var(--base);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.description-preview {
+    box-sizing: border-box;
+    min-height: 320px;
+    padding: 4px 16px;
+
+    background-color: var(--mantle);
+    border: solid 1px var(--surface0);
+    border-radius: 8px;
+    overflow: auto;
+}
+
+.preview-empty {
+    display: block;
+    padding: 12px 0;
+    color: var(--overlay0);
+    font-style: italic;
+}
+
+/* ---- actions ---- */
+
+.submit-error {
+    padding: 12px 16px;
+
+    font-size: 0.9rem;
+    color: #d20f39;
+    background-color: rgba(210, 15, 57, 0.08);
+    border: solid 1px rgba(210, 15, 57, 0.35);
+    border-radius: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+    .submit-error {
+        color: #e78284;
+        background-color: rgba(231, 130, 132, 0.1);
+        border-color: rgba(231, 130, 132, 0.4);
+    }
+}
+
+.assignment-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+#newAssignment .button {
+    display: inline-flex;
+    align-items: center;
+    padding: 10px 20px;
+
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+#newAssignment .button.primary {
+    color: #fff;
+    background-color: var(--accent);
+    border: solid 1px var(--accent);
+}
+
+#newAssignment .button.primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+}
+
+#newAssignment .button.primary:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+#newAssignment .button.secondary {
+    color: var(--text);
+    background-color: transparent;
+    border: solid 1px var(--surface1);
+}
+
+#newAssignment .button.secondary:hover {
+    background-color: var(--base);
 }
