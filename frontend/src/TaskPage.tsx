@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 import ArtifactView from "./ArtifactView.tsx";
 
@@ -121,7 +123,9 @@ export default function TaskPage() {
                             )
                         )}
                     </ul>
-                    <div id="description">{task.description}</div>
+                    <div className="markdown">
+                        <Markdown remarkPlugins={[remarkGfm]}>{task.description}</Markdown>
+                    </div>
                     <div className="sectionName">
                         <h3>Solution</h3>
                         {solution !== null && 
