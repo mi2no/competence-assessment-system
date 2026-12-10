@@ -17,7 +17,7 @@ public class Evidence {
     private String description;
 
     @JsonIgnore
-    @OneToOne
+    @ManyToOne
     @JoinColumn(name = "competence_id")
     private Competence competence;
 
