@@ -1,6 +1,9 @@
 import { BrowserRouter as Router, Routes, Route, Link } from "react-router-dom";
 import './App.css'
 
+import { useAuth } from "./auth.ts";
+import AuthProvider from "./AuthProvider.tsx";
+import LoginPage from "./LoginPage.tsx";
 import Tasks from './tasks.tsx'
 import TaskPage from "./TaskPage.tsx";
 import NewAssignmentPage from "./NewAssignmentPage.tsx";
@@ -10,17 +13,31 @@ import profile from './assets/profile.svg'
 import assignment from './assets/assignment.svg';
 import chat from './assets/chat.svg'
 
-function App() {
+function Shell() {
+  const { session, logout } = useAuth();
+
+  if (!session) return <LoginPage />;
+
   return (
     <Router>
       <nav>
         <Link to="/profile" aria-label="Profile">
           <img src={profile} alt=""/>
         </Link>
-        <Link to="/" aria-label="Profile">
-        <img src={assignment}/>
+        <Link to="/" aria-label="Assignments">
+          <img src={assignment} alt=""/>
         </Link>
-        <img src={chat}/>
+        <img src={chat} alt=""/>
+
+        <button className="nav-logout" onClick={logout}
+                aria-label="Log out" title={`Log out (user #${session.userId})`}>
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+               strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <path d="M16 17l5-5-5-5" />
+            <path d="M21 12H9" />
+          </svg>
+        </button>
       </nav>
       <main>
         <Routes>
@@ -32,6 +49,14 @@ function App() {
         </Routes>
       </main>
     </Router>
+  )
+}
+
+function App() {
+  return (
+    <AuthProvider>
+      <Shell />
+    </AuthProvider>
   )
 }
 

@@ -1,5 +1,8 @@
 package org.wildfly.examples.artifact;
 
+import jakarta.annotation.security.RolesAllowed;
+import org.wildfly.examples.auth.Roles;
+
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -21,6 +24,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Path("/api/artifact")
+@RolesAllowed({Roles.STUDENT, Roles.TEACHER})
 public class ArtifactEndpoint {
     @PersistenceContext(name = "getting-started-PU")
     EntityManager em;

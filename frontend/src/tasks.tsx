@@ -1,6 +1,7 @@
 import './tasks.css';
 import { Link } from "react-router-dom";
 import { useState, useEffect } from 'react';
+import { apiFetch } from "./auth.ts";
 
 type Task = {
     id : number,
@@ -13,7 +14,7 @@ type Task = {
 }
 
 async function getTasks() {
-    const response = await fetch('/api/task/get');
+    const response = await apiFetch('/api/task/get');
 
     if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
 

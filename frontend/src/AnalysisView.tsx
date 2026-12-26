@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import './AnalysisView.css'
+import { apiFetch } from "./auth.ts";
 
 type Analysis = {
     id : number,
@@ -15,7 +16,7 @@ type EvidenceDTO = {
 }
 
 async function getAnalysis(artifactId : number) {
-    const response = await fetch(`/api/artifact/${artifactId}/analysis`);
+    const response = await apiFetch(`/api/artifact/${artifactId}/analysis`);
 
     if (!response.ok) return null;
 
@@ -27,7 +28,7 @@ async function getAnalysis(artifactId : number) {
 }
 
 async function getEvidence(analysisId : number) {
-    const response = await fetch(`/api/analysis/${analysisId}/evidence`);
+    const response = await apiFetch(`/api/analysis/${analysisId}/evidence`);
 
     if (!response.ok) return [];
 
@@ -35,7 +36,7 @@ async function getEvidence(analysisId : number) {
 }
 
 async function getState(artifactId : number) {
-    const response = await fetch(`/api/artifact/${artifactId}/state`);
+    const response = await apiFetch(`/api/artifact/${artifactId}/state`);
 
     if (!response.ok) return null;
 

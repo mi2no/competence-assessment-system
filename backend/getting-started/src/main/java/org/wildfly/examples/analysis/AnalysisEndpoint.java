@@ -1,5 +1,8 @@
 package org.wildfly.examples.analysis;
 
+import jakarta.annotation.security.RolesAllowed;
+import org.wildfly.examples.auth.Roles;
+
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.ws.rs.GET;
@@ -11,6 +14,7 @@ import jakarta.ws.rs.core.MediaType;
 import java.util.List;
 
 @Path("/api/analysis")
+@RolesAllowed({Roles.STUDENT, Roles.TEACHER})
 public class AnalysisEndpoint {
     @PersistenceContext(name = "getting-started-PU")
     EntityManager em;

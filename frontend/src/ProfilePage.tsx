@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import type { PointerEvent } from "react";
 import { useParams } from "react-router-dom";
 
+import { apiFetch, useSession } from "./auth.ts";
+
 import './ProfilePage.css'
 
-// TODO: replace with the logged-in user's id once authentication exists
-const DEFAULT_USER_ID = 1;
 
 export type CompetenceProgress = {
     competenceId : number,
@@ -16,7 +16,7 @@ export type CompetenceProgress = {
 }
 
 async function getCompetenceProgress(userId : number) {
-    const response = await fetch(`/api/profile/${userId}/competencies`);
+    const response = await apiFetch(`/api/profile/${userId}/competencies`);
 
     if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
 
@@ -37,7 +37,9 @@ const shortDateFormat = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month
 
 export default function ProfilePage() {
     const params = useParams();
-    const userId = params.userId ? Number(params.userId) : DEFAULT_USER_ID;
+    const session = useSession();
+    // /profile shows the logged-in user, /profile/:userId someone else (e.g. for a teacher)
+    const userId = params.userId ? Number(params.userId) : session.userId;
 
     // Remember which user the result belongs to, so switching users shows "loading" again
     const [result, setResult] = useState<

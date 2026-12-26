@@ -1,5 +1,9 @@
 package org.wildfly.examples.task;
 
+import jakarta.annotation.security.RolesAllowed;
+import org.wildfly.examples.auth.CurrentUser;
+import org.wildfly.examples.auth.Roles;
+
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
@@ -24,6 +28,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Path("/api/task")
+@RolesAllowed({Roles.STUDENT, Roles.TEACHER})
 public class TaskEndpoint {
 
     @PersistenceContext(name = "getting-started-PU")
@@ -31,6 +36,9 @@ public class TaskEndpoint {
 
     @Inject
     ArtifactStorage storage;
+
+    @Inject
+    CurrentUser currentUser;
 
     public record QueuedArtifact(
             UUID uuid
@@ -77,13 +85,14 @@ public class TaskEndpoint {
     @POST
     @Transactional
     @Path("/create")
+    @RolesAllowed(Roles.TEACHER)
     @Consumes(MediaType.APPLICATION_JSON)
     public Response createTask(CreateTaskDTO createTask) {
         if (createTask.active.isBefore(LocalDateTime.now())) return Response.status(Response.Status.BAD_REQUEST).build();
 
         final Task task = new Task(
                 createTask.title, createTask.description, createTask.active,
-                createTask.due, createTask.teacherId, createTask.courseId
+                createTask.due, currentUser.id(), createTask.courseId
         );
 
         em.persist(task);
@@ -119,8 +128,10 @@ public class TaskEndpoint {
     @Produces(MediaType.APPLICATION_JSON)
     public Response getTaskSolution(@PathParam("id") int id) {
         final Artifact solution =
-                em.createQuery("SELECT a FROM Artifact a WHERE a.task.id = :id", Artifact.class)
-                        .setParameter("id", id).getSingleResultOrNull();
+                em.createQuery("SELECT a FROM Artifact a WHERE a.task.id = :id AND a.userId = :userId", Artifact.class)
+                        .setParameter("id", id)
+                        .setParameter("userId", currentUser.id())
+                        .getSingleResultOrNull();
 
         return solution == null ?
                 Response.status(Response.Status.NOT_FOUND).build() : Response.ok().entity(solution).build();
@@ -154,7 +165,7 @@ public class TaskEndpoint {
             final UUID storedId = storage.store(filesData);
 
             final Artifact artifact = new Artifact(
-                    0, LocalDateTime.now(), "", storedId, 1, em.getReference(Task.class, taskId)
+                    0, LocalDateTime.now(), "", storedId, currentUser.id(), em.getReference(Task.class, taskId)
             );
 
             em.persist(artifact);

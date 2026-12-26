@@ -4,10 +4,11 @@ import { Link, useNavigate } from "react-router-dom";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { apiFetch, useSession } from "./auth.ts";
+
 import './NewAssignmentPage.css'
 
-// TODO: take these from the logged-in teacher / selected course once they exist
-const TEACHER_ID = 1;
+// TODO: take this from the selected course once courses exist
 const COURSE_ID = 1;
 
 type TaskForm = {
@@ -22,7 +23,7 @@ type TaskForm = {
 type Errors = Partial<Record<"title" | "description" | "active" | "due", string>>;
 
 async function createAssignment(task : TaskForm) {
-    const response = await fetch("/api/task/create", {
+    const response = await apiFetch("/api/task/create", {
         method: "POST",
         headers: {
             'Accept': 'application/json',
@@ -70,6 +71,7 @@ function validate(title : string, description : string, active : string, due : s
 
 export default function NewAssignmentPage() {
     const navigate = useNavigate();
+    const session = useSession();
 
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
@@ -99,7 +101,7 @@ export default function NewAssignmentPage() {
                 description,
                 active: dates.active,
                 due: dates.due,
-                teacherId: TEACHER_ID,
+                teacherId: session.userId,
                 courseId: COURSE_ID
             });
             navigate("/");

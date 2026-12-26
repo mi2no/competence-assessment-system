@@ -5,6 +5,7 @@ import FileIcon, { flavor } from "./icons";
 
 import './ArtifactView.css';
 import useColorScheme from "./useColorScheme";
+import { apiFetch } from "./auth.ts";
 
 export type FileInfo = {
     name : string,
@@ -12,7 +13,7 @@ export type FileInfo = {
 }
 
 async function getArtifactStructure(uuid : string) {
-    const response = await fetch('/api/artifact/structure?' + new URLSearchParams({
+    const response = await apiFetch('/api/artifact/structure?' + new URLSearchParams({
         uuid : uuid
     }).toString());
 
@@ -23,7 +24,7 @@ async function getArtifactStructure(uuid : string) {
 }
 
 async function getArtifactFileContent(uuid : string, path : string) {
-    const response = await fetch('/api/artifact/file?' + new URLSearchParams({
+    const response = await apiFetch('/api/artifact/file?' + new URLSearchParams({
         uuid : uuid,
         path : path
     }).toString());

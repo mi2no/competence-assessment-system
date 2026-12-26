@@ -1,5 +1,8 @@
 package org.wildfly.examples.competence;
 
+import jakarta.annotation.security.RolesAllowed;
+import org.wildfly.examples.auth.Roles;
+
 import jakarta.inject.Inject;
 import jakarta.json.bind.Jsonb;
 import jakarta.json.bind.JsonbBuilder;
@@ -17,6 +20,7 @@ import java.util.logging.Level;
 import static dev.langchain4j.cdi.plugin.CommonLLMPluginCreator.LOGGER;
 
 @Path("/api/competence")
+@RolesAllowed({Roles.STUDENT, Roles.TEACHER})
 public class CompetenceEndpoint {
 
     @PersistenceContext(name = "getting-started-PU")
