@@ -37,6 +37,11 @@ public class Competence {
 
     public Competence() {}
 
+    /** ESCO alternative names (altLabels). A lazy collection: load it inside a transaction or with JOIN FETCH. */
+    public Set<String> getAltNames() {
+        return altNames;
+    }
+
     public Competence(Integer id, String conceptUri, String name, String skillType, String description) {
         this.id = id;
         this.conceptUri = conceptUri;

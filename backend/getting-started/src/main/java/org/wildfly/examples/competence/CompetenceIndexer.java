@@ -53,6 +53,11 @@ public class CompetenceIndexer {
         executor.submit(this::rebuild);
     }
 
+    /** Whether a competence is searchable: the same filter as CompetenceRepository.getAllNoLangProg. */
+    public static boolean isIndexed(Competence c) {
+        return !"lang".equals(c.skillType) && !"prog".equals(c.skillType);
+    }
+
     /** The text embedded for a competence. The bench hashes it to know when its cached index is stale. */
     public static String indexText(Competence c) {
         return c.name + ": " + Objects.toString(c.description, "");

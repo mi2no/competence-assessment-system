@@ -2,6 +2,7 @@ package org.wildfly.examples.competence;
 
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
+import org.wildfly.examples.competence.retrieval.AltNameIndex;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,20 +16,26 @@ import java.sql.Statement;
 import java.util.*;
 
 /**
- * Competence catalogue and embedding index for benchmarks, without WildFly.
+ * Competence catalogue and embedding indexes for benchmarks, without WildFly.
  *
- * <p>Competences are read from MariaDB with plain JDBC. Connection settings come from
- * {@code config/.env} (path can be changed with {@code -Dbench.env=...}); environment
- * variables with the same names (MARIADB_HOST, MARIADB_PORT, MARIADB_DATABASE, MARIADB_USER,
- * MARIADB_PASSWORD) take precedence.
+ * <p>Competences and their alternative names are read from MariaDB with plain JDBC. Connection
+ * settings come from {@code config/.env} (path can be changed with {@code -Dbench.env=...});
+ * environment variables with the same names (MARIADB_HOST, MARIADB_PORT, MARIADB_DATABASE,
+ * MARIADB_USER, MARIADB_PASSWORD) take precedence.
  *
- * <p>The index is built by the real {@link CompetenceIndexer}, then cached as JSON. The cache
- * file name contains a hash of the catalogue and the embedding model, so any change to the
- * competences produces a new index automatically.
+ * <p>Indexes are built by the real {@link CompetenceIndexer} and {@link AltNameIndex}, then cached
+ * as JSON. Each cache file name contains a hash of the embedding model and the exact embedded
+ * texts, so any change to the catalogue or to what gets embedded produces a new index.
  */
 public final class BenchCompetenceIndex {
 
-    public record Loaded(Map<Integer, Competence> competences, CompetenceIndexer indexer) {}
+    /**
+     * @param competences every competence by id, including the ones not indexed (for names in reports)
+     * @param indexed     the searchable ones, see {@link CompetenceIndexer#isIndexed}
+     * @param indexer     the description index, ready to search
+     */
+    public record Loaded(Map<Integer, Competence> competences, List<Competence> indexed,
+                         CompetenceIndexer indexer, Path cacheDir) {}
 
     private BenchCompetenceIndex() {}
 
@@ -36,8 +43,7 @@ public final class BenchCompetenceIndex {
         final List<Competence> all = loadFromDb();
         if (all.isEmpty()) throw new IllegalStateException("The competence table is empty");
 
-        // same filter as CompetenceRepository.getAllNoLang (null skill type counts as not "lang")
-        final List<Competence> noLangProg = all.stream().filter(c -> !"lang".equals(c.skillType) && !"prog".equals(c.skillType)).toList();
+        final List<Competence> indexed = all.stream().filter(CompetenceIndexer::isIndexed).toList();
 
         final CompetenceIndexer indexer = new CompetenceIndexer();
         // every repository method the indexer calls must be overridden: em is null outside WildFly
@@ -49,18 +55,18 @@ public final class BenchCompetenceIndex {
 
             @Override
             public List<Competence> getAllNoLangProg() {
-                return noLangProg;
+                return indexed;
             }
         };
 
-        // the hash covers what gets indexed: changing skill types or the filter gives a new cache file
-        final Path cache = cacheDir.resolve("competence-index-" + hash(all, indexer.modelName) + ".json");
+        final List<String> texts = indexed.stream().map(c -> c.id + "\t" + CompetenceIndexer.indexText(c)).toList();
+        final Path cache = cacheDir.resolve("competence-index-" + hash(indexer.modelName, texts) + ".json");
         if (Files.isRegularFile(cache)) {
             indexer.store = InMemoryEmbeddingStore.fromFile(cache);
             System.out.printf("Competence index: loaded from %s%n", cache);
         } else {
-            System.out.printf("Competence index: embedding %d of %d competences (without lang) with %s (only on the first run)...%n",
-                    noLangProg.size(), all.size(), indexer.modelName);
+            System.out.printf("Competence index: embedding %d of %d competences with %s (only on the first run)...%n",
+                    indexed.size(), all.size(), indexer.modelName);
             indexer.rebuild();
             if (indexer.store == null) throw new IllegalStateException("Building the competence index failed, see the log above");
 
@@ -71,7 +77,32 @@ public final class BenchCompetenceIndex {
 
         final Map<Integer, Competence> byId = new LinkedHashMap<>();
         for (Competence c : all) byId.put(c.id, c);
-        return new Loaded(byId, indexer);
+        return new Loaded(byId, indexed, indexer, cacheDir);
+    }
+
+    /** The name index of the searchable competences, with the description index's embedding model. */
+    public static AltNameIndex loadAltNameIndex(Loaded catalogue) throws Exception {
+        final AltNameIndex index = new AltNameIndex(catalogue.indexer().embeddingModel);
+
+        final List<String> texts = AltNameIndex.segments(catalogue.indexed()).stream()
+                .map(s -> s.metadata().getInteger("competenceId") + "\t" + s.metadata().getString("kind") + "\t" + s.text())
+                .toList();
+        final Path cache = catalogue.cacheDir().resolve(
+                "altname-index-" + hash(catalogue.indexer().modelName, texts) + ".json");
+
+        if (Files.isRegularFile(cache)) {
+            index.load(cache);
+            System.out.printf("Name index: loaded from %s%n", cache);
+        } else {
+            System.out.printf("Name index: embedding %d names of %d competences with %s (only on the first run)...%n",
+                    texts.size(), catalogue.indexed().size(), catalogue.indexer().modelName);
+            index.build(catalogue.indexed());
+
+            Files.createDirectories(catalogue.cacheDir());
+            index.save(cache);
+            System.out.println("Name index cached in " + cache);
+        }
+        return index;
     }
 
     static List<Competence> loadFromDb() throws Exception {
@@ -81,20 +112,29 @@ public final class BenchCompetenceIndex {
                 cfg.getOrDefault("MARIADB_PORT", "3306"),
                 require(cfg, "MARIADB_DATABASE"));
 
-        final List<Competence> result = new ArrayList<>();
+        final Map<Integer, Competence> byId = new LinkedHashMap<>();
         try (Connection connection = DriverManager.getConnection(url,
                 require(cfg, "MARIADB_USER"), cfg.getOrDefault("MARIADB_PASSWORD", ""));
-             Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery(
-                     "SELECT id, concept_uri, name, skill_type, description FROM competence ORDER BY id")) {
-            while (rs.next()) {
-                final Competence c = new Competence(rs.getInt("id"), rs.getString("concept_uri"), rs.getString("name"),
-                        rs.getString("skill_type"), rs.getString("description"));
-                //c.altNames = rs.getString("alt_names");
-                result.add(c);
+             Statement statement = connection.createStatement()) {
+
+            try (ResultSet rs = statement.executeQuery(
+                    "SELECT id, concept_uri, name, skill_type, description FROM competence ORDER BY id")) {
+                while (rs.next()) {
+                    final Competence c = new Competence(rs.getInt("id"), rs.getString("concept_uri"),
+                            rs.getString("name"), rs.getString("skill_type"), rs.getString("description"));
+                    byId.put(c.id, c);
+                }
+            }
+
+            // same table as the @ElementCollection in Competence
+            try (ResultSet rs = statement.executeQuery("SELECT competence_id, name FROM competence_alt_names")) {
+                while (rs.next()) {
+                    final Competence c = byId.get(rs.getInt("competence_id"));
+                    if (c != null && rs.getString("name") != null) c.getAltNames().add(rs.getString("name"));
+                }
             }
         }
-        return result;
+        return new ArrayList<>(byId.values());
     }
 
     static Map<String, String> dbConfig() throws IOException {
@@ -128,14 +168,11 @@ public final class BenchCompetenceIndex {
         return value;
     }
 
-    private static String hash(List<Competence> all, String model) throws Exception {
+    /** Hash of the model and the exact embedded texts (with ids), for cache file names. */
+    private static String hash(String model, List<String> texts) throws Exception {
         final MessageDigest digest = MessageDigest.getInstance("SHA-256");
         digest.update(model.getBytes(StandardCharsets.UTF_8));
-        for (Competence c : all) {
-            // the exact embedded text, so a change of the indexed fields gives a new cache file
-            digest.update(("\n" + c.id + "\t" + c.skillType + "\t" + CompetenceIndexer.indexText(c))
-                    .getBytes(StandardCharsets.UTF_8));
-        }
+        for (String text : texts) digest.update(("\n" + text).getBytes(StandardCharsets.UTF_8));
         return HexFormat.of().formatHex(digest.digest()).substring(0, 16);
     }
 }
