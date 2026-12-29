@@ -1,5 +1,6 @@
 package org.wildfly.examples.competence;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 
@@ -21,6 +22,7 @@ public class Competence {
     @Column(nullable = false)
     public String name;
 
+    @JsonIgnore
     @ElementCollection
     @CollectionTable(
             name = "competence_alt_names",

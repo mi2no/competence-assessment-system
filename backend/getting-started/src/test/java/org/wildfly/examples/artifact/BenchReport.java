@@ -153,18 +153,22 @@ final class BenchReport {
     static String analysisSummary(Retrieval x, Analysis an, Properties config) {
         final List<String> warnings = new ArrayList<>(BenchModels.warnings(an.stats, config, BenchModels.ANALYZER, false));
         if (an.error != null) warnings.add("error: " + an.error);
-        if (an.failed > 0) warnings.add(an.failed + " requests failed");
+        if (an.failed() > 0) warnings.add(an.failed() + " requests failed");
 
         String counts = "";
-        if (an.extraction != null && an.extraction.assessments() != null) {
-            final List<ArtifactAnalyzer.Assessment> all = an.extraction.assessments();
+        if (an.assessments != null) {
+            final List<CompetenceAssessor.Assessment> all = an.assessments;
             final List<Integer> ids = x.ids();
             final Set<Integer> assessed = new HashSet<>();
-            for (var a : all) assessed.add(a.candidate());
+            for (var a : all) assessed.add(a.competenceId());
             final long unknown = assessed.stream().filter(id -> !ids.contains(id)).count();
             final long skipped = ids.stream().filter(id -> !assessed.contains(id)).count();
-            counts = String.format(" | candidates %d | assessed %d | demonstrated %d",
-                    ids.size(), all.size(), an.accepted(ids).size());
+            // single mode asks for "none" on every rejection; these show how well the model keeps to it
+            final long rejectedWithEvidence = all.stream().filter(a -> !a.demonstrated() && !isNone(a.evidence())).count();
+            final long acceptedWithoutEvidence = all.stream().filter(a -> a.demonstrated() && isNone(a.evidence())).count();
+            counts = String.format(" | candidates %d | assessed %d | demonstrated %d"
+                            + " | rejected with evidence %d | accepted without evidence %d",
+                    ids.size(), all.size(), an.accepted(ids).size(), rejectedWithEvidence, acceptedWithoutEvidence);
             if (all.size() != assessed.size()) warnings.add((all.size() - assessed.size()) + " ids assessed twice");
             if (unknown > 0) warnings.add(unknown + " ids not among candidates");
             if (skipped > 0) warnings.add(skipped + " candidates not assessed");
@@ -176,14 +180,18 @@ final class BenchReport {
                 warnings.isEmpty() ? "" : " | WARN: " + String.join(", ", warnings));
     }
 
+    private static boolean isNone(String evidence) {
+        return evidence == null || evidence.isBlank() || evidence.strip().replaceAll("[.\"']", "").equalsIgnoreCase("none");
+    }
+
     /** Verdicts of all modes side by side, in the candidates' order; "≠" marks a disagreement. */
     static String analysisComparison(Result r, Retrieval x, Map<Integer, Competence> competences) {
         final List<Analysis> analyses = new ArrayList<>(x.analyses.values());
         final List<Map<Integer, Boolean>> verdicts = new ArrayList<>();
         for (Analysis an : analyses) {
             final Map<Integer, Boolean> v = new HashMap<>();
-            if (an.extraction != null && an.extraction.assessments() != null)
-                for (var a : an.extraction.assessments()) v.putIfAbsent(a.candidate(), a.verdict());
+            if (an.assessments != null)
+                for (var a : an.assessments) v.putIfAbsent(a.competenceId(), a.demonstrated());
             verdicts.add(v);
         }
 
@@ -210,15 +218,15 @@ final class BenchReport {
 
     /** Every assessment in the model's order. */
     static String analysisTable(Result r, Retrieval x, Analysis an, Map<Integer, Competence> competences) {
-        if (an.extraction == null || an.extraction.assessments() == null) return "(no result)\n";
+        if (an.assessments == null) return "(no result)\n";
 
         final List<Integer> ids = x.ids();
         final StringBuilder t = new StringBuilder("| cand | demonstrated | competence | evidence |\n|---:|:---:|---|---|\n");
-        for (var a : an.extraction.assessments()) {
-            final int rank = ids.indexOf(a.candidate()) + 1;
+        for (var a : an.assessments) {
+            final int rank = ids.indexOf(a.competenceId()) + 1;
             t.append("| ").append(rank == 0 ? "-" : String.valueOf(rank))
-                    .append(" | ").append(a.verdict() ? "**yes**" : "no")
-                    .append(" | ").append(name(r, competences.get(a.candidate()), a.candidate()))
+                    .append(" | ").append(a.demonstrated() ? "**yes**" : "no")
+                    .append(" | ").append(name(r, competences.get(a.competenceId()), a.competenceId()))
                     .append(" | ").append(a.evidence() == null ? "" : a.evidence().replace("|", "\\|").replace("\n", " "))
                     .append(" |\n");
         }
@@ -226,7 +234,7 @@ final class BenchReport {
         if (!r.sample.expected().isEmpty()) {
             final List<String> missing = r.sample.expected().stream()
                     .filter(e -> an.accepted(ids).stream().noneMatch(a -> {
-                        final Competence c = competences.get(a.candidate());
+                        final Competence c = competences.get(a.competenceId());
                         return c != null && BenchSamples.matches(e, c);
                     }))
                     .toList();

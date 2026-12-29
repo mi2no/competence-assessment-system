@@ -78,9 +78,9 @@ public class DescriberBench {
         }
     }
 
-    /** How the analyzer is asked: all candidates in one request, or one request per candidate. */
-    static final String BATCH = "batch";
-    static final String SINGLE = "single";
+    /** How the analyzer is asked: the {@link CompetenceAssessor} implementations of the application. */
+    static final String BATCH = BatchCompetenceAssessor.NAME;
+    static final String SINGLE = SingleCompetenceAssessor.NAME;
 
     /** One retriever's candidates for a result, and the analyzer's verdicts on them. */
     static final class Retrieval {
@@ -102,10 +102,9 @@ public class DescriberBench {
     /** The verdicts of one analysis mode on one retriever's candidates. */
     static final class Analysis {
         final String mode;
-        ArtifactAnalyzer.ExtractionResult extraction;
+        /** As the assessor returned them; null when it threw. */
+        List<CompetenceAssessor.Assessment> assessments;
         String error;
-        /** Single mode: candidates whose request failed (assessed as not demonstrated). */
-        int failed;
         long millis;
         Stats stats;
 
@@ -113,13 +112,19 @@ public class DescriberBench {
             this.mode = mode;
         }
 
-        /** Verdicts "true" whose id was a candidate, each id once. */
-        List<ArtifactAnalyzer.Assessment> accepted(List<Integer> ids) {
-            if (extraction == null || extraction.assessments() == null) return List.of();
+        /** Verdicts "demonstrated" whose id was a candidate, each id once, as ArtifactAnalysisWorker keeps them. */
+        List<CompetenceAssessor.Assessment> accepted(List<Integer> ids) {
+            if (assessments == null) return List.of();
             final Set<Integer> seen = new HashSet<>();
-            return extraction.assessments().stream()
-                    .filter(a -> a.verdict() && ids.contains(a.candidate()) && seen.add(a.candidate()))
+            return assessments.stream()
+                    .filter(a -> a.demonstrated() && ids.contains(a.competenceId()) && seen.add(a.competenceId()))
                     .toList();
+        }
+
+        /** Single mode: requests that failed (assessed as not demonstrated, evidence "ERROR: ..."). */
+        long failed() {
+            return assessments == null ? 0 : assessments.stream()
+                    .filter(a -> a.evidence() != null && a.evidence().startsWith("ERROR:")).count();
         }
     }
 
@@ -287,19 +292,12 @@ public class DescriberBench {
     static void analyze(List<Result> results, Properties config, ArtifactTools tools,
                         Map<Integer, Competence> competences, boolean log) {
         final List<String> modes = analysisModes();
-        final Map<String, ArtifactAnalyzer> batchAnalyzers = new HashMap<>();
-        final Map<String, CandidateAnalyzer> singleAnalyzers = new HashMap<>();
+        final Map<String, Map<String, CompetenceAssessor>> assessorsByModel = new HashMap<>();
         final Stats stats = new Stats();
 
         for (Result r : results) {
-            final ArtifactAnalyzer batchAnalyzer = batchAnalyzers.computeIfAbsent(r.model,
-                    model -> AiServices.builder(ArtifactAnalyzer.class)
-                            .chatModel(BenchModels.build(config, BenchModels.ANALYZER, model, stats, log, true))
-                            .build());
-            final CandidateAnalyzer singleAnalyzer = singleAnalyzers.computeIfAbsent(r.model,
-                    model -> AiServices.builder(CandidateAnalyzer.class)
-                            .chatModel(BenchModels.build(config, BenchModels.ANALYZER, model, stats, log, true))
-                            .build());
+            final Map<String, CompetenceAssessor> assessors = assessorsByModel.computeIfAbsent(r.model,
+                    model -> createAssessors(config, model, stats, log));
             final String solution = BenchSamples.solutionText(tools, r.sample);
 
             for (Retrieval x : r.retrievals.values()) {
@@ -312,9 +310,13 @@ public class DescriberBench {
                     stats.reset();
                     final long start = System.currentTimeMillis();
 
-                    // the original assignment, as ArtifactAnalysisWorker passes it
-                    if (mode.equals(BATCH)) analyzeBatch(a, batchAnalyzer, x.ids(), competences, r.sample.assignment(), solution);
-                    else analyzeSingle(a, singleAnalyzer, x.ids(), competences, r.sample.assignment(), solution);
+                    try {
+                        // the original assignment, as ArtifactAnalysisWorker passes it
+                        a.assessments = assessors.get(mode).assess(
+                                x.ids().stream().map(competences::get).toList(), r.sample.assignment(), solution);
+                    } catch (Exception e) {
+                        a.error = e.toString();
+                    }
 
                     a.millis = System.currentTimeMillis() - start;
                     a.stats = stats.copy();
@@ -326,56 +328,21 @@ public class DescriberBench {
         }
     }
 
-    static void analyzeBatch(Analysis a, ArtifactAnalyzer analyzer, List<Integer> ids,
-                             Map<Integer, Competence> competences, String assignment, String solution) {
-        try {
-            a.extraction = analyzer.analyze(candidateList(ids, competences), assignment, solution);
-            if (a.extraction == null) a.error = "fallback returned null";
-        } catch (Exception e) {
-            a.error = e.toString();
-        }
-    }
-
-    /** One request per candidate, in the candidates' order; a failed request counts as not demonstrated. */
-    static void analyzeSingle(Analysis a, CandidateAnalyzer analyzer, List<Integer> ids,
-                              Map<Integer, Competence> competences, String assignment, String solution) {
-        final List<ArtifactAnalyzer.Assessment> assessments = new ArrayList<>();
-        for (int id : ids) {
-            final Competence c = competences.get(id);
-            ArtifactAnalyzer.Assessment assessment;
-            try {
-                final CandidateAnalyzer.Verdict v = analyzer.analyze(assignment, solution, competenceText(c));
-                assessment = new ArtifactAnalyzer.Assessment(id, v.evidence(), v.verdict());
-            } catch (Exception e) {
-                a.failed++;
-                assessment = new ArtifactAnalyzer.Assessment(id, "ERROR: " + e, false);
-            }
-            assessments.add(assessment);
-            System.out.printf("  %s %s%n", assessment.verdict() ? "yes" : "no ", c.name.strip());
-        }
-        a.extraction = new ArtifactAnalyzer.ExtractionResult(assessments);
+    /**
+     * The application's assessors over AI services built here instead of by CDI (so without its
+     * timeout, retry and fallback: a failure shows up as an error in the report).
+     */
+    static Map<String, CompetenceAssessor> createAssessors(Properties config, String model, Stats stats, boolean log) {
+        final ArtifactAnalyzer batch = AiServices.builder(ArtifactAnalyzer.class)
+                .chatModel(BenchModels.build(config, BenchModels.ANALYZER, model, stats, log, true))
+                .build();
+        final CandidateAnalyzer single = AiServices.builder(CandidateAnalyzer.class)
+                .chatModel(BenchModels.build(config, BenchModels.ANALYZER, model, stats, log, true))
+                .build();
+        return Map.of(BATCH, new BatchCompetenceAssessor(batch), SINGLE, new SingleCompetenceAssessor(single));
     }
 
     // ---------------------------------------------------------------- helpers
-
-    /** One line per candidate: "[id] name: first sentence of the description", as in ArtifactAnalysisWorker. */
-    static String candidateList(List<Integer> ids, Map<Integer, Competence> competences) {
-        final StringBuilder s = new StringBuilder();
-        for (int id : ids) {
-            final Competence c = competences.get(id);
-            s.append('[').append(id).append("] ").append(c.name.strip());
-            final String first = ArtifactAnalysisWorker.firstSentence(c.description);
-            if (!first.isEmpty()) s.append(": ").append(first);
-            s.append('\n');
-        }
-        return s.toString();
-    }
-
-    /** "name: full description", for the single-candidate analyzer. */
-    static String competenceText(Competence c) {
-        final String description = c.description == null ? "" : c.description.strip();
-        return description.isEmpty() ? c.name.strip() : c.name.strip() + ": " + description;
-    }
 
     interface Generation {
         String get() throws Exception;

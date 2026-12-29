@@ -7,7 +7,11 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Initialized;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.event.TransactionPhase;
+import jakarta.enterprise.inject.Any;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
+import jakarta.enterprise.inject.literal.NamedLiteral;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
@@ -48,8 +52,14 @@ public class ArtifactAnalysisWorker {
     @Inject
     ArtifactDescriber describer;
 
+    /** Which {@link CompetenceAssessor} checks the candidates: its {@code @Named} value, "single" or "batch". */
     @Inject
-    ArtifactAnalyzer analyzer;
+    @ConfigProperty(name = "artifact.assessment", defaultValue = SingleCompetenceAssessor.NAME)
+    String assessment;
+
+    @Inject
+    @Any
+    Instance<CompetenceAssessor> assessors;
 
     @Inject
     CompetenceIndexer indexer;
@@ -115,12 +125,6 @@ public class ArtifactAnalysisWorker {
         }
     }
 
-    static String firstSentence(String text) {
-        if (text == null || text.isBlank()) return "";
-        final String first = text.strip().split("(?<=[.!?])\\s+", 2)[0];
-        return first.length() > 200 ? first.substring(0, 200) + "..." : first;
-    }
-
     private void analyze(Artifact item) {
         final int topK = 20;
 
@@ -173,23 +177,14 @@ Query:%s""",
             competenceMap.put(id, Math.max(prevScore, taskComp.getScore()));
         }
 
-        // Final prompt assembly
-        final StringBuilder catalogue = new StringBuilder();
-        competenceMap.entrySet().stream()
-                .sorted(Map.Entry.<Integer, Double>comparingByValue().reversed())
-                .forEach(
-                        match -> {
-                            final int id = match.getKey();
-                            final Competence c = em.find(Competence.class, id);
-
-                            System.out.println(c.name);
-                            catalogue.append('[').append(id).append("] ").append(c.name.strip());
-
-                            final String first = firstSentence(c.description);
-                            if (!first.isEmpty()) catalogue.append(": ").append(first);
-                            catalogue.append('\n');
-                        }
-                );
+        // Candidates, most relevant first
+        final List<Competence> candidates = competenceMap.entrySet().stream()
+                .sorted(Map.Entry.<Integer, Double>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .map(match -> em.find(Competence.class, match.getKey()))
+                .filter(Objects::nonNull)
+                .toList();
+        candidates.forEach(c -> System.out.println(c.name));
 
         final StringBuilder solution = new StringBuilder();
         for (var file : files) {
@@ -216,21 +211,29 @@ Query:%s""",
 
         final Analysis analysis = analysisRepo.create(item, description);
 
-        final ArtifactAnalyzer.ExtractionResult result =
-                analyzer.analyze(catalogue.toString(), task.getDescription(), solution.toString());
+        final List<CompetenceAssessor.Assessment> assessments =
+                assessor().assess(candidates, task.getDescription(), solution.toString());
 
-        if (result != null) {
-            for (var entry : result.assessments()) {
-                if (!entry.verdict()) continue;
+        final Set<Integer> saved = new HashSet<>();
+        for (var entry : assessments) {
+            if (!entry.demonstrated()) continue;
 
-                if (!competenceMap.containsKey(entry.candidate())) {
-                    System.out.printf("Found made-up competence %d\n", entry.candidate());
-                    continue;
-                }
-
-                final Competence c = em.find(Competence.class, entry.candidate());
-                analysisRepo.createEvidence(analysis, c, entry.evidence());
+            if (!competenceMap.containsKey(entry.competenceId())) {
+                System.out.printf("Found made-up competence %d\n", entry.competenceId());
+                continue;
             }
+            if (!saved.add(entry.competenceId())) continue; // assessed twice
+
+            final Competence c = em.find(Competence.class, entry.competenceId());
+            analysisRepo.createEvidence(analysis, c, entry.evidence());
         }
+    }
+
+    private CompetenceAssessor assessor() {
+        final Instance<CompetenceAssessor> selected = assessors.select(NamedLiteral.of(assessment));
+        if (!selected.isResolvable())
+            throw new IllegalStateException("Unknown artifact.assessment: " + assessment
+                    + " (known: " + SingleCompetenceAssessor.NAME + ", " + BatchCompetenceAssessor.NAME + ")");
+        return selected.get();
     }
 }
