@@ -6,6 +6,7 @@ import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
 import org.wildfly.examples.artifact.Artifact;
 import org.wildfly.examples.competence.Competence;
+import org.wildfly.examples.course.AssessmentCriteria;
 
 import java.time.LocalDateTime;
 
@@ -33,6 +34,17 @@ public class AnalysisRepository {
         evidence.setDescription(description);
         evidence.setAnalysis(analysis);
         evidence.setLevel((byte)1);
+
+        em.persist(evidence);
+        return evidence;
+    }
+
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    public CriteriaEvidence createCriteriaEvidence(Analysis analysis, AssessmentCriteria criteria,
+                                                   boolean met, String description) {
+        final CriteriaEvidence evidence = new CriteriaEvidence(met, description,
+                em.getReference(AssessmentCriteria.class, criteria.getId()),
+                em.getReference(Analysis.class, analysis.getId()));
 
         em.persist(evidence);
         return evidence;

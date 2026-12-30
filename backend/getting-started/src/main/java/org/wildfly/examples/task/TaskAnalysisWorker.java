@@ -1,6 +1,5 @@
 package org.wildfly.examples.task;
 
-import dev.langchain4j.invocation.InvocationParameters;
 import jakarta.annotation.Resource;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -10,12 +9,12 @@ import jakarta.enterprise.event.TransactionPhase;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import org.wildfly.examples.analysis.AnalysisRepository;
-import org.wildfly.examples.artifact.*;
-import org.wildfly.examples.competence.CompetenceIndexer;
+import org.wildfly.examples.artifact.ArtifactStorage;
+import org.wildfly.examples.competence.retrieval.CandidateRetrieval;
+import org.wildfly.examples.competence.retrieval.Candidates;
+import org.wildfly.examples.competence.retrieval.RetrievalInput;
 import org.wildfly.examples.competence.CompetenceRepository;
 
-import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @ApplicationScoped
@@ -33,7 +32,7 @@ public class TaskAnalysisWorker {
     AssignmentDescriber describer;
 
     @Inject
-    CompetenceIndexer indexer;
+    CandidateRetrieval retrieval;
 
     @Resource
     ManagedExecutorService executor;
@@ -88,96 +87,17 @@ public class TaskAnalysisWorker {
         }
     }
 
-    record Match(
-            int competenceId,
-            double score
-    ) {}
+    /**
+     * Candidates the assignment calls for: the assignment group of the retriever, from the assignment
+     * and the texts generated from it. Stored with the task; the artifact worker adds them to the
+     * candidates it finds in each solution.
+     */
+    private void analyze(Task item) {
+        final String assignment = item.getDescription();
+        final RetrievalInput input = new RetrievalInput(assignment,
+                describer.describe(assignment), describer.listSkills(assignment), null);
 
-    static void RRF(List<Match> matches, Map<Integer, Double> map, double weight) {
-        for (int i = 0; i < matches.size(); ++i) {
-            double score = map.getOrDefault(matches.get(i).competenceId(), 0.);
-            score += weight / (60 + i + 1);
-            map.put(matches.get(i).competenceId(), score);
-        }
-    }
-
-    private void analyze(Task item) throws Exception {
-        final int topK = 20;
-
-        String[] description; // The generated description in English divided by sentences
-        String[] competencies; // A list of *possibly* required competencies to solve the task
-        // TODO maybe competencies should also be split????
-
-        try {
-            description = describer.describe(item.getDescription()).split("\\.");
-        } catch (Exception e) {
-            throw new Exception(); //TODO replace with a dedicated Describer Exception
-        }
-
-        try {
-            competencies = describer.listSkills(item.getDescription()).split("\n");
-        } catch (Exception e) {
-            throw new Exception(); //TODO replace with a dedicated Describer Exception
-        }
-
-        // Matching existing ESCO competencies to the generated list
-        final Map<Integer, Double> competenceMap = new HashMap<>();
-
-        final List<Match> fromDescription;
-        {
-            for (String s : description) {
-                if (s.isBlank()) continue;
-
-                final List<Match> matches = indexer.search(
-                        String.format("""
-Instruct:Given an observation about an assignment, retrieve entries matching the description
-Query:%s""",
-                                s), topK)
-                        .stream().map(e -> new Match(e.competenceId(), e.score()))
-                        .sorted(Comparator.comparingDouble(Match::score).reversed()).toList();
-
-                RRF(matches, competenceMap, 1);
-            }
-
-            fromDescription = competenceMap.entrySet().stream()
-                    .map(e -> new Match(e.getKey(), e.getValue()))
-                    .sorted(Comparator.comparingDouble(Match::score).reversed()).toList();
-        }
-        competenceMap.clear();
-
-        final List<Match> fromCompetencies;
-        {
-            for (String s : competencies) {
-                if (s.isBlank()) continue;
-
-                final List<Match> matches = indexer.search(
-                                String.format("""
-Instruct:Given a competence, retrieve competencies that are similar, or are a part of it
-Query:%s""",
-                                        s), topK)
-                        .stream().map(e -> new Match(e.competenceId(), e.score()))
-                        .sorted(Comparator.comparingDouble(Match::score).reversed()).toList();
-
-                RRF(matches, competenceMap, 1);
-            }
-
-            fromCompetencies = competenceMap.entrySet().stream()
-                    .map(e -> new Match(e.getKey(), e.getValue()))
-                    .sorted(Comparator.comparingDouble(Match::score).reversed()).toList();
-        }
-        competenceMap.clear();
-
-        RRF(fromDescription, competenceMap, .4);
-        RRF(fromCompetencies, competenceMap, .6);
-
-        final List<Match> merged = competenceMap.entrySet().stream()
-                .map(e -> new Match(e.getKey(), e.getValue()))
-                .sorted(Comparator.comparingDouble(Match::score).reversed())
-                .limit(topK).toList();
-
-        // Add entries to database
-        for (Match m : merged) {
-            taskCompetenceRepo.create(item.getId(), m.competenceId(), m.score());
-        }
+        for (Candidates.Candidate c : retrieval.retriever().retrieve(input).candidates())
+            taskCompetenceRepo.create(item.getId(), c.competenceId(), c.score());
     }
 }

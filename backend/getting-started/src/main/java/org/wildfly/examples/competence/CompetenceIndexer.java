@@ -3,6 +3,7 @@ package org.wildfly.examples.competence;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.ollama.OllamaEmbeddingModel;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingStore;
@@ -51,6 +52,11 @@ public class CompetenceIndexer {
 
     void onStartup(@Observes @Initialized(ApplicationScoped.class) Object ignored) {
         executor.submit(this::rebuild);
+    }
+
+    /** The embedding model of this index; other indexes use it too, so their vectors are comparable. */
+    public EmbeddingModel embeddingModel() {
+        return embeddingModel;
     }
 
     /** Whether a competence is searchable: the same filter as CompetenceRepository.getAllNoLangProg. */

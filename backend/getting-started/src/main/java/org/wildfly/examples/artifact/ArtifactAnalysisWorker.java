@@ -20,7 +20,12 @@ import org.wildfly.examples.analysis.Analysis;
 import org.wildfly.examples.analysis.AnalysisRepository;
 import org.wildfly.examples.analysis.Evidence;
 import org.wildfly.examples.competence.Competence;
-import org.wildfly.examples.competence.CompetenceIndexer;
+import org.wildfly.examples.competence.retrieval.CandidateRetrieval;
+import org.wildfly.examples.competence.retrieval.Candidates;
+import org.wildfly.examples.competence.retrieval.RetrievalInput;
+import org.wildfly.examples.course.AssessmentCriteria;
+import org.wildfly.examples.course.Course;
+import org.wildfly.examples.course.CourseRepository;
 import org.wildfly.examples.competence.CompetenceRepository;
 import org.wildfly.examples.task.Task;
 import org.wildfly.examples.task.TaskAnalysisWorker;
@@ -59,7 +64,13 @@ public class ArtifactAnalysisWorker {
     Instance<CompetenceAssessor> assessors;
 
     @Inject
-    CompetenceIndexer indexer;
+    CandidateRetrieval retrieval;
+
+    @Inject
+    CriterionAnalyzer criterionAnalyzer;
+
+    @Inject
+    CourseRepository courseRepo;
 
     @Resource
     ManagedExecutorService executor;
@@ -114,62 +125,22 @@ public class ArtifactAnalysisWorker {
         }
     }
 
-    static void RRF(List<CompetenceIndexer.Match> matches, Map<Integer, Double> map, double weight) {
-        for (int i = 0; i < matches.size(); ++i) {
-            double score = map.getOrDefault(matches.get(i).competenceId(), 0.);
-            score += weight / (60 + i + 1);
-            map.put(matches.get(i).competenceId(), score);
-        }
-    }
-
     private void analyze(Artifact item) throws IOException {
-        final int topK = 20;
-
         final Task task = item.getTask();
-        // the same text for the describer and the analyzer
+        // the same text for the describer and the analyzers
         final String solution = artifactStorage.solutionText(item.uuid);
-
-        final Map<Integer, Double> competenceMap = new HashMap<>();
-
         final String description = describer.describe(task.getDescription(), solution);
 
-        //final List<CompetenceIndexer.Match> fromDescriptionDivided;
-        {
-            final String[] divided = description.split("\n");
+        // the solution group of the retriever; the assignment group was retrieved with the task
+        final RetrievalInput input = new RetrievalInput(null, null, null, description);
+        final Map<Integer, Double> competenceMap = new HashMap<>();
+        for (Candidates.Candidate c : retrieval.retriever().retrieve(input).candidates())
+            competenceMap.put(c.competenceId(), c.score());
 
-            for (String s : divided) {
-                if (s.isBlank()) continue;
-
-                final List<CompetenceIndexer.Match> matches = indexer.search(
-                        String.format("""
-Instruct:Given an observation about a student's program, retrieve competencies demonstrated by it
-Query:%s""",
-                                s), topK);
-
-                RRF(matches, competenceMap, 1);
-            }
-
-            /*fromDescriptionDivided  = competenceMap.entrySet().stream()
-                    .map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue()))
-                    .sorted(Comparator.comparingDouble(CompetenceIndexer.Match::score).reversed())
-                    .limit(topK).toList();*/
-
-            competenceMap.entrySet().stream()
-                    .sorted(Map.Entry.comparingByValue())
-                    .limit(competenceMap.size() - topK).forEach(
-                            e -> competenceMap.remove(e.getKey())
-                    );
-        }
-
-        // The score here doesn't actually make any sense
-        // so we could use a HashSet instead. But it is used
-        // to sort the list when adding to the prompt
-        for (var taskComp : taskRepo.initializeCompetencies(task.getId())) {
-            final int id = taskComp.getCompetence().id;
-            final double prevScore = competenceMap.getOrDefault(id, 0.);
-
-            competenceMap.put(id, Math.max(prevScore, taskComp.getScore()));
-        }
+        // joined as the retriever joins its groups: a competence from either is a candidate,
+        // with the higher score (used only for the order)
+        for (var taskComp : taskRepo.initializeCompetencies(task.getId()))
+            competenceMap.merge(taskComp.getCompetence().id, taskComp.getScore(), Math::max);
 
         // Candidates, most relevant first
         final List<Competence> candidates = competenceMap.entrySet().stream()
@@ -198,8 +169,44 @@ Query:%s""",
             final Competence c = em.find(Competence.class, entry.competenceId());
             analysisRepo.createEvidence(analysis, c, entry.evidence());
         }
+
+        checkCriteria(analysis, task, solution);
     }
 
+    /**
+     * Every assessment criterion of the task's course that can be judged from an artifact, each in its
+     * own request, with no retrieval: a course has few criteria. Saved with the analysis: the ones met,
+     * and the ones rejected with a reason. A plain rejection ("none") is not saved.
+     */
+    private void checkCriteria(Analysis analysis, Task task, String solution) {
+        final Course course = courseRepo.getCourse(task.getCourseId());
+        if (course == null) return; // no criteria for this course
+
+        for (AssessmentCriteria criteria : course.getAssessmentCriteria()) {
+            if (!criteria.isArtifact()) continue;
+            try {
+                final CriterionAnalyzer.Verdict verdict =
+                        criterionAnalyzer.analyze(task.getDescription(), solution, criteria.getCriterion());
+                if (verdict == null) {
+                    System.out.printf("Criterion %d: no answer (fallback)%n", criteria.getId());
+                    continue;
+                }
+                if (isNone(verdict.evidence())) {
+                    if (verdict.met()) System.out.printf("Criterion %d: met without evidence, not saved%n", criteria.getId());
+                    continue;
+                }
+                analysisRepo.createCriteriaEvidence(analysis, criteria, verdict.met(), verdict.evidence());
+            } catch (Exception e) {
+                System.out.printf("Criterion %d failed: %s%n", criteria.getId(), e);
+            }
+        }
+    }
+
+    /** No evidence: empty, or "none" as the analyzers write it for a rejection. */
+    static boolean isNone(String evidence) {
+        return evidence == null || evidence.isBlank()
+                || evidence.strip().replaceAll("[.\"']", "").equalsIgnoreCase("none");
+    }
     private CompetenceAssessor assessor() {
         final Instance<CompetenceAssessor> selected = assessors.select(NamedLiteral.of(assessment));
         if (!selected.isResolvable())
