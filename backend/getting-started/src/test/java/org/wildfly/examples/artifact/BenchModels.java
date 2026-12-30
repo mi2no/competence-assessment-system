@@ -51,8 +51,13 @@ final class BenchModels {
                 .modelName(model)
                 .listeners(List.of(listener))
                 .logRequests(log)
-                .logResponses(log);
-        if (json) builder.supportedCapabilities(Capability.RESPONSE_FORMAT_JSON_SCHEMA);
+                .logResponses(log)
+                // with think=false the model can still reason before the JSON; Ollama returns it apart
+                // from the content, and langchain4j drops it unless asked to keep it
+                .returnThinking(true);
+        // -Dbench.jsonSchema=false: no schema sent to Ollama, langchain4j appends JSON format
+        // instructions to the user message instead and parses the answer itself
+        if (json && jsonSchema()) builder.supportedCapabilities(Capability.RESPONSE_FORMAT_JSON_SCHEMA);
 
         set(config, prefix, "temperature", Double::valueOf, builder::temperature);
         set(config, prefix, "top-p", Double::valueOf, builder::topP);
@@ -65,6 +70,11 @@ final class BenchModels {
         set(config, prefix, "timeout", Duration::parse, builder::timeout);
 
         return builder.build();
+    }
+
+    /** Whether analyzers get structured outputs (a JSON schema enforced by Ollama), as in the application. */
+    static boolean jsonSchema() {
+        return Boolean.parseBoolean(System.getProperty("bench.jsonSchema", "true"));
     }
 
     private static <T> void set(Properties config, String prefix, String key, Function<String, T> parse,
@@ -94,11 +104,13 @@ final class BenchModels {
         int peakInputTokens;
         int totalInputTokens;
         int totalOutputTokens;
+        /** Responses with reasoning before the answer, not part of the returned text. */
+        int reasoned;
         boolean toolCallAsText;
         boolean cutOff;
 
         void reset() {
-            requests = toolCalls = peakInputTokens = totalInputTokens = totalOutputTokens = 0;
+            requests = toolCalls = peakInputTokens = totalInputTokens = totalOutputTokens = reasoned = 0;
             toolCallAsText = cutOff = false;
         }
 
@@ -109,6 +121,7 @@ final class BenchModels {
             s.peakInputTokens = peakInputTokens;
             s.totalInputTokens = totalInputTokens;
             s.totalOutputTokens = totalOutputTokens;
+            s.reasoned = reasoned;
             s.toolCallAsText = toolCallAsText;
             s.cutOff = cutOff;
             return s;
@@ -130,12 +143,26 @@ final class BenchModels {
             }
 
             final AiMessage message = context.chatResponse().aiMessage();
+            if (message.thinking() != null && !message.thinking().isBlank()) reasoned++;
+            if (Boolean.getBoolean("bench.log")) print(usage, message);
             if (message.hasToolExecutionRequests()) {
                 toolCalls += message.toolExecutionRequests().size();
             } else if (message.text() != null && message.text().contains("\"readFile\"")) {
                 // the model wrote the call as plain text instead of a real tool call
                 toolCallAsText = true;
             }
+        }
+
+        /**
+         * The response as the model returned it, with whitespace made visible, next to its token count:
+         * output tokens far above what the text needs mean the model generated something not shown.
+         */
+        private static void print(TokenUsage usage, AiMessage message) {
+            final String text = message.text() == null ? "" : message.text();
+            final String thinking = message.thinking() == null ? "" : message.thinking();
+            System.out.printf("[response] output %s tok | text %d chars | thinking %d chars | %s%n",
+                    usage == null ? "?" : usage.outputTokenCount(), text.length(), thinking.length(),
+                    text.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t").replace(" ", "·"));
         }
     }
 }

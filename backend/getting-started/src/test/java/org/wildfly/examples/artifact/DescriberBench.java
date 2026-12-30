@@ -7,6 +7,7 @@ import org.wildfly.examples.artifact.BenchSamples.Sample;
 import org.wildfly.examples.competence.BenchCompetenceIndex;
 import org.wildfly.examples.competence.Competence;
 import org.wildfly.examples.competence.retrieval.*;
+import org.wildfly.examples.course.AssessmentCriteria;
 import org.wildfly.examples.task.AssignmentDescriber;
 
 import java.nio.file.Files;
@@ -19,7 +20,9 @@ import java.util.*;
  *   <li>{@link ArtifactDescriber} describes the solution, {@link AssignmentDescriber} describes the assignment
  *       and lists its skills,</li>
  *   <li>each {@link CandidateRetriever} picks candidate competences from the catalogue,</li>
- *   <li>{@link ArtifactAnalyzer} checks every retriever's candidates against the solution.</li>
+ *   <li>{@link ArtifactAnalyzer} checks every retriever's candidates against the solution,</li>
+ *   <li>with {@code -Dbench.course=N}, {@link CriterionAnalyzer} checks every criterion of that course
+ *       (assessment_criteria) that can be judged from an artifact.</li>
  * </ol>
  * Uses the real prompts, tools, storage and indexes.
  *
@@ -41,6 +44,9 @@ import java.util.*;
  *   <li>{@code -Dbench.runs=N} repeats per sample,</li>
  *   <li>{@code -Dbench.retrievers=description,altNames} which retrievers to compare (default description),</li>
  *   <li>{@code -Dbench.analyze=false} stops after retrieval, without the analyzer,</li>
+ *   <li>{@code -Dbench.jsonSchema=false} analyzers without structured outputs: the JSON format is only
+ *       described in the prompt (by langchain4j) instead of enforced by Ollama,</li>
+ *   <li>{@code -Dbench.course=N} id of the course whose assessment criteria are checked (default: none),</li>
  *   <li>{@code -Dbench.analysis=batch,single} analysis modes (default both): all candidates in one request
  *       ({@link ArtifactAnalyzer}, as in the application) or one request per candidate ({@link CandidateAnalyzer}),</li>
  *   <li>{@code -Dbench.topK=N} results per query and per source (default 20),</li>
@@ -66,6 +72,8 @@ public class DescriberBench {
         String assignmentSkills;
         /** By retriever name, in the order of -Dbench.retrievers. */
         final Map<String, Retrieval> retrievals = new LinkedHashMap<>();
+        /** The course criteria checked against the solution; null without -Dbench.course. */
+        CriteriaCheck criteria;
 
         Result(String model, Sample sample, int run) {
             this.model = model;
@@ -128,6 +136,35 @@ public class DescriberBench {
         }
     }
 
+    /** One criterion's verdict; evidence starts with "ERROR:" when the request failed. */
+    record CriterionVerdict(AssessmentCriteria criterion, String evidence, boolean met) {}
+
+    /**
+     * Every criterion of the course, the ones judged from an artifact each in its own request,
+     * with no retrieval: a course has few criteria.
+     */
+    static final class CriteriaCheck {
+        final long courseId;
+        /** All criteria of the course, including those not judged from an artifact. */
+        final List<AssessmentCriteria> criteria;
+        final List<CriterionVerdict> verdicts = new ArrayList<>();
+        long millis;
+        Stats stats;
+
+        CriteriaCheck(long courseId, List<AssessmentCriteria> criteria) {
+            this.courseId = courseId;
+            this.criteria = criteria;
+        }
+
+        Optional<CriterionVerdict> verdict(AssessmentCriteria c) {
+            return verdicts.stream().filter(v -> v.criterion() == c).findFirst();
+        }
+
+        long failed() {
+            return verdicts.stream().filter(v -> v.evidence() != null && v.evidence().startsWith("ERROR:")).count();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
             System.err.println("Usage: DescriberBench <samples-dir> <model> [<model> ...]");
@@ -155,15 +192,19 @@ public class DescriberBench {
 
         final BenchCompetenceIndex.Loaded catalogue = loadCatalogue(samplesDir, samples);
         final List<CandidateRetriever> retrievers = catalogue == null ? List.of() : createRetrievers(catalogue);
+        final Long courseId = Long.getLong("bench.course");
+        final List<AssessmentCriteria> criteria = courseId == null ? null : loadCriteria(courseId);
+        final boolean analyze = Boolean.parseBoolean(System.getProperty("bench.analyze", "true"));
 
         final List<Result> results = describe(models, samples, runs, config, tools, log);
 
         // after all descriptions, so Ollama does not swap the chat and embedding models on every run
         if (catalogue != null) {
             retrieve(results, retrievers, catalogue.competences());
-            if (Boolean.parseBoolean(System.getProperty("bench.analyze", "true")))
-                analyze(results, config, tools, catalogue.competences(), log);
+            if (analyze) analyze(results, config, tools, catalogue.competences(), log);
         }
+        // last, with the analyzer model still loaded
+        if (criteria != null && analyze) checkCriteria(results, courseId, criteria, config, tools, log);
 
         final Path report = BenchReport.write(samplesDir, results, config,
                 catalogue == null ? null : catalogue.competences(), retrievers);
@@ -192,6 +233,20 @@ public class DescriberBench {
             }
         }
         return catalogue;
+    }
+
+    static List<AssessmentCriteria> loadCriteria(long courseId) {
+        try {
+            final List<AssessmentCriteria> criteria = BenchCompetenceIndex.loadCriteria(courseId);
+            if (criteria.isEmpty()) {
+                System.err.println("Course " + courseId + " has no assessment criteria, criteria check skipped");
+                return null;
+            }
+            return criteria;
+        } catch (Exception e) {
+            System.err.println("Assessment criteria not available, criteria check skipped: " + e);
+            return null;
+        }
     }
 
     /** The retrievers named in -Dbench.retrievers; add a case here for a new method. */
@@ -340,6 +395,45 @@ public class DescriberBench {
                 .chatModel(BenchModels.build(config, BenchModels.ANALYZER, model, stats, log, true))
                 .build();
         return Map.of(BATCH, new BatchCompetenceAssessor(batch), SINGLE, new SingleCompetenceAssessor(single));
+    }
+
+    /**
+     * Checks the course criteria against each result's solution with {@link CriterionAnalyzer}.
+     */
+    static void checkCriteria(List<Result> results, long courseId, List<AssessmentCriteria> criteria,
+                              Properties config, ArtifactTools tools, boolean log) {
+        final Map<String, CriterionAnalyzer> analyzers = new HashMap<>();
+        final Stats stats = new Stats();
+
+        for (Result r : results) {
+            final CriterionAnalyzer analyzer = analyzers.computeIfAbsent(r.model, model ->
+                    AiServices.builder(CriterionAnalyzer.class)
+                            .chatModel(BenchModels.build(config, BenchModels.ANALYZER, model, stats, log, true))
+                            .build());
+            final String solution = BenchSamples.solutionText(tools, r.sample);
+
+            BenchReport.heading("criteria | course %d | %s | %s | run %d", courseId, r.model, r.sample.name(), r.run);
+            final CriteriaCheck check = new CriteriaCheck(courseId, criteria);
+            stats.reset();
+            final long start = System.currentTimeMillis();
+
+            for (AssessmentCriteria c : criteria) {
+                if (!c.isArtifact()) continue;
+                try {
+                    final CriterionAnalyzer.Verdict v = analyzer.analyze(r.sample.assignment(), solution, c.getCriterion());
+                    check.verdicts.add(v == null
+                            ? new CriterionVerdict(c, "ERROR: no answer", false)
+                            : new CriterionVerdict(c, v.evidence(), v.met()));
+                } catch (Exception e) {
+                    check.verdicts.add(new CriterionVerdict(c, "ERROR: " + e, false));
+                }
+            }
+
+            check.millis = System.currentTimeMillis() - start;
+            check.stats = stats.copy();
+            r.criteria = check;
+            System.out.println(BenchReport.criteriaSummary(check, config));
+        }
     }
 
     // ---------------------------------------------------------------- helpers

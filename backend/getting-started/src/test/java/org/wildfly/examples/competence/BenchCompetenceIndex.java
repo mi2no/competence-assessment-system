@@ -3,6 +3,8 @@ package org.wildfly.examples.competence;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
 import org.wildfly.examples.competence.retrieval.AltNameIndex;
+import org.wildfly.examples.course.AssessmentCriteria;
+import org.wildfly.examples.course.Course;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -11,6 +13,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.*;
@@ -105,16 +108,40 @@ public final class BenchCompetenceIndex {
         return index;
     }
 
-    static List<Competence> loadFromDb() throws Exception {
+    /** The assessment criteria of a course, by grade, then id. */
+    public static List<AssessmentCriteria> loadCriteria(long courseId) throws Exception {
+        final Course course = new Course();
+        course.setId(courseId);
+
+        final List<AssessmentCriteria> criteria = new ArrayList<>();
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id, grade, artifact, criterion FROM assessment_criteria WHERE course_id = ? ORDER BY grade, id")) {
+            statement.setLong(1, courseId);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    final AssessmentCriteria c = new AssessmentCriteria(rs.getBigDecimal("grade"),
+                            rs.getBoolean("artifact"), rs.getString("criterion"), course);
+                    c.setId(rs.getLong("id"));
+                    criteria.add(c);
+                }
+            }
+        }
+        return criteria;
+    }
+
+    private static Connection connect() throws Exception {
         final Map<String, String> cfg = dbConfig();
         final String url = "jdbc:mariadb://%s:%s/%s".formatted(
                 cfg.getOrDefault("MARIADB_HOST", "localhost"),
                 cfg.getOrDefault("MARIADB_PORT", "3306"),
                 require(cfg, "MARIADB_DATABASE"));
+        return DriverManager.getConnection(url, require(cfg, "MARIADB_USER"), cfg.getOrDefault("MARIADB_PASSWORD", ""));
+    }
 
+    static List<Competence> loadFromDb() throws Exception {
         final Map<Integer, Competence> byId = new LinkedHashMap<>();
-        try (Connection connection = DriverManager.getConnection(url,
-                require(cfg, "MARIADB_USER"), cfg.getOrDefault("MARIADB_PASSWORD", ""));
+        try (Connection connection = connect();
              Statement statement = connection.createStatement()) {
 
             try (ResultSet rs = statement.executeQuery(

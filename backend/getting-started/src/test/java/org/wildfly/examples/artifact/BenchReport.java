@@ -1,6 +1,8 @@
 package org.wildfly.examples.artifact;
 
 import org.wildfly.examples.artifact.DescriberBench.Analysis;
+import org.wildfly.examples.artifact.DescriberBench.CriteriaCheck;
+import org.wildfly.examples.artifact.DescriberBench.CriterionVerdict;
 import org.wildfly.examples.artifact.DescriberBench.Result;
 import org.wildfly.examples.artifact.DescriberBench.Retrieval;
 import org.wildfly.examples.competence.Competence;
@@ -9,8 +11,10 @@ import org.wildfly.examples.competence.retrieval.CandidateRetriever;
 import org.wildfly.examples.competence.retrieval.Candidates;
 import org.wildfly.examples.competence.retrieval.FusionRetriever;
 import org.wildfly.examples.competence.retrieval.Source;
+import org.wildfly.examples.course.AssessmentCriteria;
 
 import java.io.IOException;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -175,8 +179,8 @@ final class BenchReport {
         }
 
         final var s = an.stats;
-        return String.format("time %.1fs | requests %d | prompt %d tok | prompt total %d tok | output %d tok%s%s",
-                an.millis / 1000.0, s.requests, s.peakInputTokens, s.totalInputTokens, s.totalOutputTokens, counts,
+        return String.format("time %.1fs | requests %d | prompt %d tok | prompt total %d tok | output %d tok | reasoned %d%s%s",
+                an.millis / 1000.0, s.requests, s.peakInputTokens, s.totalInputTokens, s.totalOutputTokens, s.reasoned, counts,
                 warnings.isEmpty() ? "" : " | WARN: " + String.join(", ", warnings));
     }
 
@@ -245,6 +249,38 @@ final class BenchReport {
         return t.toString();
     }
 
+    // ---------------------------------------------------------------- criteria
+
+    static String criteriaSummary(CriteriaCheck check, Properties config) {
+        final List<String> warnings = new ArrayList<>(BenchModels.warnings(check.stats, config, BenchModels.ANALYZER, false));
+        if (check.failed() > 0) warnings.add(check.failed() + " requests failed");
+
+        final long met = check.verdicts.stream().filter(CriterionVerdict::met).count();
+        final long rejectedWithEvidence = check.verdicts.stream().filter(v -> !v.met() && !isNone(v.evidence())).count();
+        final var s = check.stats;
+        return String.format("time %.1fs | requests %d | prompt %d tok | prompt total %d tok | output %d tok | reasoned %d"
+                        + " | criteria %d | judged from the artifact %d | met %d | rejected with evidence %d%s",
+                check.millis / 1000.0, s.requests, s.peakInputTokens, s.totalInputTokens, s.totalOutputTokens, s.reasoned,
+                check.criteria.size(), check.verdicts.size(), met, rejectedWithEvidence,
+                warnings.isEmpty() ? "" : " | WARN: " + String.join(", ", warnings));
+    }
+
+    /** Every criterion of the course by grade; "n/a" for those not judged from an artifact. */
+    static String criteriaTable(CriteriaCheck check) {
+        final StringBuilder t = new StringBuilder("| id | grade | met | criterion | evidence |\n|---:|:---:|:---:|---|---|\n");
+        for (AssessmentCriteria c : check.criteria) {
+            final Optional<CriterionVerdict> v = check.verdict(c);
+            t.append("| ").append(c.getId())
+                    .append(" | ").append(c.getGrade() == null ? "" : c.getGrade().setScale(1, RoundingMode.HALF_UP))
+                    .append(" | ").append(v.isEmpty() ? "n/a" : v.get().met() ? "**yes**" : "no")
+                    .append(" | ").append(c.getCriterion() == null ? "" : c.getCriterion().replace("|", "\\|"))
+                    .append(" | ").append(v.map(CriterionVerdict::evidence).orElse("")
+                            .replace("|", "\\|").replace("\n", " "))
+                    .append(" |\n");
+        }
+        return t.toString();
+    }
+
     // ---------------------------------------------------------------- report
 
     static Path write(Path samplesDir, List<Result> results, Properties config,
@@ -266,7 +302,10 @@ final class BenchReport {
                   + ", top " + Integer.getInteger("bench.topK", 20) + " per query"
                   + ", " + Integer.getInteger("bench.perGroup", 20) + " per group").append('\n');
         if (competences != null && Boolean.parseBoolean(System.getProperty("bench.analyze", "true")))
-            md.append("- analysis = ").append(DescriberBench.analysisModes()).append('\n');
+            md.append("- analysis = ").append(DescriberBench.analysisModes())
+                    .append(BenchModels.jsonSchema() ? ", JSON schema enforced" : ", JSON format in the prompt only").append('\n');
+        if (Long.getLong("bench.course") != null)
+            md.append("- criteria = course ").append(Long.getLong("bench.course")).append('\n');
 
         // grouped by sample, so models and runs can be compared side by side
         final Map<String, List<Result>> bySample = new LinkedHashMap<>();
@@ -281,20 +320,11 @@ final class BenchReport {
                         .append("#### Assignment skills\n\n```\n").append(r.assignmentSkills.strip()).append("\n```\n\n")
                         .append("#### Solution description\n\n```\n").append(r.solutionDescription.strip()).append("\n```\n");
 
-                if (competences == null) continue;
-                for (Retrieval x : r.retrievals.values()) {
-                    md.append("\n#### Candidates: ").append(x.retriever.name()).append("\n\n")
-                            .append(retrievalSummary(r, x, competences)).append("\n\n")
-                            .append(retrievalTable(r, x, competences));
-                    for (Analysis an : x.analyses.values()) {
-                        md.append("\n#### Analysis: ").append(x.retriever.name()).append(", ").append(an.mode).append("\n\n")
-                                .append(analysisSummary(x, an, config)).append("\n\n")
-                                .append(analysisTable(r, x, an, competences));
-                    }
-                    if (x.analyses.size() > 1) {
-                        md.append("\n#### Verdicts compared: ").append(x.retriever.name()).append("\n\n")
-                                .append(analysisComparison(r, x, competences));
-                    }
+                if (competences != null) appendCompetences(md, r, competences, config);
+                if (r.criteria != null) {
+                    md.append("\n#### Criteria: course ").append(r.criteria.courseId).append("\n\n")
+                            .append(criteriaSummary(r.criteria, config)).append("\n\n")
+                            .append(criteriaTable(r.criteria));
                 }
             }
         }
@@ -304,5 +334,22 @@ final class BenchReport {
         final Path file = dir.resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".md");
         Files.writeString(file, md, StandardCharsets.UTF_8);
         return file;
+    }
+
+    private static void appendCompetences(StringBuilder md, Result r, Map<Integer, Competence> competences, Properties config) {
+        for (Retrieval x : r.retrievals.values()) {
+            md.append("\n#### Candidates: ").append(x.retriever.name()).append("\n\n")
+                    .append(retrievalSummary(r, x, competences)).append("\n\n")
+                    .append(retrievalTable(r, x, competences));
+            for (Analysis an : x.analyses.values()) {
+                md.append("\n#### Analysis: ").append(x.retriever.name()).append(", ").append(an.mode).append("\n\n")
+                        .append(analysisSummary(x, an, config)).append("\n\n")
+                        .append(analysisTable(r, x, an, competences));
+            }
+            if (x.analyses.size() > 1) {
+                md.append("\n#### Verdicts compared: ").append(x.retriever.name()).append("\n\n")
+                        .append(analysisComparison(r, x, competences));
+            }
+        }
     }
 }
