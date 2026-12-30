@@ -1,6 +1,5 @@
 package org.wildfly.examples.artifact;
 
-import dev.langchain4j.invocation.InvocationParameters;
 import jakarta.annotation.Resource;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -29,8 +28,6 @@ import org.wildfly.examples.task.TaskEndpoint;
 import org.wildfly.examples.task.TaskRepository;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -125,19 +122,16 @@ public class ArtifactAnalysisWorker {
         }
     }
 
-    private void analyze(Artifact item) {
+    private void analyze(Artifact item) throws IOException {
         final int topK = 20;
 
         final Task task = item.getTask();
-        final List<ArtifactStorage.FileInfo> files = artifactStorage.getStructure(item.uuid);
-        final InvocationParameters params = InvocationParameters.from(Map.of("uuid", item.uuid));
+        // the same text for the describer and the analyzer
+        final String solution = artifactStorage.solutionText(item.uuid);
 
         final Map<Integer, Double> competenceMap = new HashMap<>();
 
-        final StringBuilder structure = new StringBuilder();
-        for (var file : files) structure.append(file.name()).append('\n');
-
-        final String description = describer.describe(task.getDescription(), structure.toString(), params);
+        final String description = describer.describe(task.getDescription(), solution);
 
         //final List<CompetenceIndexer.Match> fromDescriptionDivided;
         {
@@ -186,33 +180,10 @@ Query:%s""",
                 .toList();
         candidates.forEach(c -> System.out.println(c.name));
 
-        final StringBuilder solution = new StringBuilder();
-        for (var file : files) {
-            String content;
-
-            try {
-                final var data = artifactStorage.getFile(item.getUuid(), file.name());
-                //if (data == null) return "File specified by path doesn't exist";
-
-                try (final InputStream stream = data.stream()) {
-                    final byte[] bytes = stream.readNBytes(ArtifactTools.MAX_BYTES + 1);
-                    //final boolean truncated = bytes.length > ArtifactTools.MAX_BYTES;
-
-                    content = new String(bytes, 0, Math.min(bytes.length, ArtifactTools.MAX_BYTES), StandardCharsets.UTF_8);
-                }
-            }
-            catch (IOException e) {
-                content = "ERROR"; // TODO propper error handling
-            }
-
-            solution.append("===").append(file.name()).append("===\n")
-                    .append(content).append('\n');
-        }
-
         final Analysis analysis = analysisRepo.create(item, description);
 
         final List<CompetenceAssessor.Assessment> assessments =
-                assessor().assess(candidates, task.getDescription(), solution.toString());
+                assessor().assess(candidates, task.getDescription(), solution);
 
         final Set<Integer> saved = new HashSet<>();
         for (var entry : assessments) {

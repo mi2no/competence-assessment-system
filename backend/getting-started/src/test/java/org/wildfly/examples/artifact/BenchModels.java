@@ -84,10 +84,8 @@ final class BenchModels {
     }
 
     /** Problems visible in the statistics of one call sequence. */
-    static List<String> warnings(Stats stats, Properties config, String prefix, boolean usesTools) {
+    static List<String> warnings(Stats stats, Properties config, String prefix) {
         final List<String> warnings = new ArrayList<>();
-        if (usesTools && stats.toolCalls == 0) warnings.add("no file read - description is made up");
-        if (stats.toolCallAsText) warnings.add("tool call written as text");
 
         final String numCtx = config.getProperty(prefix + "num-ctx");
         if (numCtx != null && stats.peakInputTokens >= Integer.parseInt(numCtx.trim()) * 0.95)
@@ -100,29 +98,25 @@ final class BenchModels {
     /** Collects what the model did; reset before a call sequence, copy after it. */
     static final class Stats implements ChatModelListener {
         int requests;
-        int toolCalls;
         int peakInputTokens;
         int totalInputTokens;
         int totalOutputTokens;
         /** Responses with reasoning before the answer, not part of the returned text. */
         int reasoned;
-        boolean toolCallAsText;
         boolean cutOff;
 
         void reset() {
-            requests = toolCalls = peakInputTokens = totalInputTokens = totalOutputTokens = reasoned = 0;
-            toolCallAsText = cutOff = false;
+            requests = peakInputTokens = totalInputTokens = totalOutputTokens = reasoned = 0;
+            cutOff = false;
         }
 
         Stats copy() {
             final Stats s = new Stats();
             s.requests = requests;
-            s.toolCalls = toolCalls;
             s.peakInputTokens = peakInputTokens;
             s.totalInputTokens = totalInputTokens;
             s.totalOutputTokens = totalOutputTokens;
             s.reasoned = reasoned;
-            s.toolCallAsText = toolCallAsText;
             s.cutOff = cutOff;
             return s;
         }
@@ -145,12 +139,6 @@ final class BenchModels {
             final AiMessage message = context.chatResponse().aiMessage();
             if (message.thinking() != null && !message.thinking().isBlank()) reasoned++;
             if (Boolean.getBoolean("bench.log")) print(usage, message);
-            if (message.hasToolExecutionRequests()) {
-                toolCalls += message.toolExecutionRequests().size();
-            } else if (message.text() != null && message.text().contains("\"readFile\"")) {
-                // the model wrote the call as plain text instead of a real tool call
-                toolCallAsText = true;
-            }
         }
 
         /**

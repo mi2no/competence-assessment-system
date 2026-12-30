@@ -1,6 +1,5 @@
 package org.wildfly.examples.artifact;
 
-import dev.langchain4j.invocation.InvocationParameters;
 import dev.langchain4j.service.AiServices;
 import org.wildfly.examples.artifact.BenchModels.Stats;
 import org.wildfly.examples.artifact.BenchSamples.Sample;
@@ -24,7 +23,7 @@ import java.util.*;
  *   <li>with {@code -Dbench.course=N}, {@link CriterionAnalyzer} checks every criterion of that course
  *       (assessment_criteria) that can be judged from an artifact.</li>
  * </ol>
- * Uses the real prompts, tools, storage and indexes.
+ * Uses the real prompts, storage and indexes.
  *
  * <p>Samples directory layout (one subdirectory per sample):
  * <pre>
@@ -181,9 +180,6 @@ public class DescriberBench {
         storage.dir = Files.createTempDirectory("describer-bench").toString();
         storage.init();
 
-        final ArtifactTools tools = new ArtifactTools();
-        tools.storage = storage;
-
         final List<Sample> samples = BenchSamples.load(samplesDir, storage);
         if (samples.isEmpty()) {
             System.err.println("No samples found in " + samplesDir);
@@ -196,15 +192,15 @@ public class DescriberBench {
         final List<AssessmentCriteria> criteria = courseId == null ? null : loadCriteria(courseId);
         final boolean analyze = Boolean.parseBoolean(System.getProperty("bench.analyze", "true"));
 
-        final List<Result> results = describe(models, samples, runs, config, tools, log);
+        final List<Result> results = describe(models, samples, runs, config, log);
 
         // after all descriptions, so Ollama does not swap the chat and embedding models on every run
         if (catalogue != null) {
             retrieve(results, retrievers, catalogue.competences());
-            if (analyze) analyze(results, config, tools, catalogue.competences(), log);
+            if (analyze) analyze(results, config, catalogue.competences(), log);
         }
         // last, with the analyzer model still loaded
-        if (criteria != null && analyze) checkCriteria(results, courseId, criteria, config, tools, log);
+        if (criteria != null && analyze) checkCriteria(results, courseId, criteria, config, log);
 
         final Path report = BenchReport.write(samplesDir, results, config,
                 catalogue == null ? null : catalogue.competences(), retrievers);
@@ -273,13 +269,12 @@ public class DescriberBench {
 
     /** Generates the texts; models in the outer loop, so Ollama loads each model only once. */
     static List<Result> describe(List<String> models, List<Sample> samples, int runs, Properties config,
-                                 ArtifactTools tools, boolean log) {
+                                 boolean log) {
         final List<Result> results = new ArrayList<>();
         for (String model : models) {
             final Stats stats = new Stats();
             final ArtifactDescriber describer = AiServices.builder(ArtifactDescriber.class)
                     .chatModel(BenchModels.build(config, BenchModels.DESCRIBER, model, stats, log, false))
-                    .tools(tools)
                     .build();
             final AssignmentDescriber assignmentDescriber = AiServices.builder(AssignmentDescriber.class)
                     .chatModel(BenchModels.build(config, BenchModels.DESCRIBER, model, stats, log, false))
@@ -292,8 +287,7 @@ public class DescriberBench {
                     stats.reset();
                     final long start = System.currentTimeMillis();
 
-                    r.solutionDescription = orError(() -> describer.describe(sample.assignment(), sample.structure(),
-                            InvocationParameters.from(Map.of("uuid", sample.uuid()))));
+                    r.solutionDescription = orError(() -> describer.describe(sample.assignment(), sample.solution()));
                     r.assignmentDescription = orError(() -> assignmentDescriber.describe(sample.assignment()));
                     r.assignmentSkills = orError(() -> assignmentDescriber.listSkills(sample.assignment()));
 
@@ -344,7 +338,7 @@ public class DescriberBench {
      * Each result is analyzed by the model that described it, once per retriever and analysis mode.
      * Both modes use the same chat model settings, so Ollama keeps one model loaded.
      */
-    static void analyze(List<Result> results, Properties config, ArtifactTools tools,
+    static void analyze(List<Result> results, Properties config,
                         Map<Integer, Competence> competences, boolean log) {
         final List<String> modes = analysisModes();
         final Map<String, Map<String, CompetenceAssessor>> assessorsByModel = new HashMap<>();
@@ -353,7 +347,7 @@ public class DescriberBench {
         for (Result r : results) {
             final Map<String, CompetenceAssessor> assessors = assessorsByModel.computeIfAbsent(r.model,
                     model -> createAssessors(config, model, stats, log));
-            final String solution = BenchSamples.solutionText(tools, r.sample);
+            final String solution = r.sample.solution();
 
             for (Retrieval x : r.retrievals.values()) {
                 if (x.candidates == null) continue;
@@ -401,7 +395,7 @@ public class DescriberBench {
      * Checks the course criteria against each result's solution with {@link CriterionAnalyzer}.
      */
     static void checkCriteria(List<Result> results, long courseId, List<AssessmentCriteria> criteria,
-                              Properties config, ArtifactTools tools, boolean log) {
+                              Properties config, boolean log) {
         final Map<String, CriterionAnalyzer> analyzers = new HashMap<>();
         final Stats stats = new Stats();
 
@@ -410,7 +404,7 @@ public class DescriberBench {
                     AiServices.builder(CriterionAnalyzer.class)
                             .chatModel(BenchModels.build(config, BenchModels.ANALYZER, model, stats, log, true))
                             .build());
-            final String solution = BenchSamples.solutionText(tools, r.sample);
+            final String solution = r.sample.solution();
 
             BenchReport.heading("criteria | course %d | %s | %s | run %d", courseId, r.model, r.sample.name(), r.run);
             final CriteriaCheck check = new CriteriaCheck(courseId, criteria);

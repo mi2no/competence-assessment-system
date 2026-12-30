@@ -1,6 +1,5 @@
 package org.wildfly.examples.artifact;
 
-import dev.langchain4j.invocation.InvocationParameters;
 import org.wildfly.examples.competence.Competence;
 
 import java.io.IOException;
@@ -9,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -19,10 +17,10 @@ import java.util.zip.ZipOutputStream;
 final class BenchSamples {
 
     /**
-     * @param structure the file list, as ArtifactAnalysisWorker passes it to the describer
+     * @param solution the solution files as text, as ArtifactAnalysisWorker passes them to the describer and the analyzer
      * @param expected  lines of expected.txt: competence names or ids
      */
-    record Sample(String name, String assignment, UUID uuid, String structure, List<String> expected) {
+    record Sample(String name, String assignment, UUID uuid, String solution, List<String> expected) {
         boolean expects(Competence c) {
             return c != null && expected.stream().anyMatch(e -> matches(e, c));
         }
@@ -68,9 +66,6 @@ final class BenchSamples {
                 continue;
             }
 
-            final StringBuilder structure = new StringBuilder();
-            for (var file : storage.getStructure(uuid)) structure.append(file.name()).append('\n');
-
             final List<String> expectedCompetences = Files.isRegularFile(expected)
                     ? Files.readAllLines(expected, StandardCharsets.UTF_8).stream()
                         .map(String::strip)
@@ -79,7 +74,7 @@ final class BenchSamples {
                     : List.of();
 
             samples.add(new Sample(dir.getFileName().toString(),
-                    Files.readString(assignment, StandardCharsets.UTF_8), uuid, structure.toString(),
+                    Files.readString(assignment, StandardCharsets.UTF_8), uuid, storage.solutionText(uuid),
                     expectedCompetences));
         }
         return samples;
@@ -94,17 +89,5 @@ final class BenchSamples {
                 zip.closeEntry();
             }
         }
-    }
-
-    /** All files of the solution, each under a "=== path ===" header, as the analyzer gets them. */
-    static String solutionText(ArtifactTools tools, Sample sample) {
-        final InvocationParameters params = InvocationParameters.from(Map.of("uuid", sample.uuid()));
-        final StringBuilder s = new StringBuilder();
-        for (String path : sample.structure().split("\n")) {
-            if (path.isBlank()) continue;
-            s.append("=== ").append(path.strip()).append(" ===\n")
-                    .append(tools.readFile(path.strip(), params).stripTrailing()).append("\n\n");
-        }
-        return s.toString();
     }
 }

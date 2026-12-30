@@ -38,11 +38,11 @@ final class BenchReport {
         if (r.solutionDescription.startsWith("ERROR:")) warnings.add("solution description failed");
         if (r.assignmentDescription.startsWith("ERROR:")) warnings.add("assignment description failed");
         if (r.assignmentSkills.startsWith("ERROR:")) warnings.add("skill list failed");
-        warnings.addAll(BenchModels.warnings(r.stats, config, BenchModels.DESCRIBER, true));
+        warnings.addAll(BenchModels.warnings(r.stats, config, BenchModels.DESCRIBER));
 
         final var s = r.stats;
-        return String.format("time %.1fs | requests %d | readFile %d | peak prompt %d tok | output %d tok%s",
-                r.millis / 1000.0, s.requests, s.toolCalls, s.peakInputTokens, s.totalOutputTokens,
+        return String.format("time %.1fs | requests %d | peak prompt %d tok | output %d tok | reasoned %d%s",
+                r.millis / 1000.0, s.requests, s.peakInputTokens, s.totalOutputTokens, s.reasoned,
                 warnings.isEmpty() ? "" : " | WARN: " + String.join(", ", warnings));
     }
 
@@ -155,7 +155,7 @@ final class BenchReport {
      * in single mode a total far below requests × prompt means Ollama reused the cached prefix.
      */
     static String analysisSummary(Retrieval x, Analysis an, Properties config) {
-        final List<String> warnings = new ArrayList<>(BenchModels.warnings(an.stats, config, BenchModels.ANALYZER, false));
+        final List<String> warnings = new ArrayList<>(BenchModels.warnings(an.stats, config, BenchModels.ANALYZER));
         if (an.error != null) warnings.add("error: " + an.error);
         if (an.failed() > 0) warnings.add(an.failed() + " requests failed");
 
@@ -252,7 +252,7 @@ final class BenchReport {
     // ---------------------------------------------------------------- criteria
 
     static String criteriaSummary(CriteriaCheck check, Properties config) {
-        final List<String> warnings = new ArrayList<>(BenchModels.warnings(check.stats, config, BenchModels.ANALYZER, false));
+        final List<String> warnings = new ArrayList<>(BenchModels.warnings(check.stats, config, BenchModels.ANALYZER));
         if (check.failed() > 0) warnings.add(check.failed() + " requests failed");
 
         final long met = check.verdicts.stream().filter(CriterionVerdict::met).count();
