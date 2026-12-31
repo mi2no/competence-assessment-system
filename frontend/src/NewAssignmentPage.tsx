@@ -13,7 +13,15 @@ type TaskForm = {
     description : string,
     active : string,   // LocalDateTime, "YYYY-MM-DDTHH:mm"
     due : string,
-    courseId : number
+    courseId : number,
+    studentIds : number[]
+}
+
+/** The part of GET /api/course/{id}/members this page needs. */
+type Member = {
+    userId : number,
+    nick : string | null,
+    role : "STUDENT" | "TEACHER"
 }
 
 /** The part of GET /api/course/{id} this page needs. */
@@ -22,12 +30,65 @@ type CourseInfo = {
     myRole : "STUDENT" | "TEACHER"
 }
 
+type CourseData = { info : CourseInfo, students : Member[] };
+
 /** null = not found or not a member (the backend answers 404 for both). */
-async function getCourse(courseId : string) : Promise<CourseInfo | null> {
-    const response = await apiFetch(`/api/course/${courseId}`);
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
-    return await response.json() as CourseInfo;
+async function getCourse(courseId : string) : Promise<CourseData | null> {
+    const [infoResponse, membersResponse] = await Promise.all([
+        apiFetch(`/api/course/${courseId}`),
+        apiFetch(`/api/course/${courseId}/members`)
+    ]);
+    if (infoResponse.status === 404 || membersResponse.status === 404) return null;
+    if (!infoResponse.ok) throw new Error(`Fetch failed: ${infoResponse.status}`);
+    if (!membersResponse.ok) throw new Error(`Fetch failed: ${membersResponse.status}`);
+
+    const info = await infoResponse.json() as CourseInfo;
+    const members = await membersResponse.json() as Member[];
+    return { info, students: members.filter(m => m.role === "STUDENT") };
+}
+
+function StudentPicker({ students, selected, onChange } : {
+    students : Member[],
+    selected : Set<number>,
+    onChange : (selected : Set<number>) => void
+}) {
+    if (students.length === 0) {
+        return <p className="field-hint">This course has no students yet.</p>;
+    }
+
+    const all = students.every(s => selected.has(s.userId));
+    const some = !all && students.some(s => selected.has(s.userId));
+
+    const toggle = (userId : number) => {
+        const next = new Set(selected);
+        if (next.has(userId)) next.delete(userId); else next.add(userId);
+        onChange(next);
+    };
+
+    return (
+        <div className="student-picker">
+            <label className="student-option student-all">
+                <input type="checkbox" checked={all}
+                       ref={el => { if (el) el.indeterminate = some; }}
+                       onChange={() => onChange(all ? new Set() : new Set(students.map(s => s.userId)))} />
+                <span>Select all</span>
+                <span className="student-count">{selected.size} / {students.length}</span>
+            </label>
+            <ul>
+                {students.map(s => (
+                    <li key={s.userId}>
+                        <label className="student-option">
+                            <input type="checkbox" checked={selected.has(s.userId)}
+                                   onChange={() => toggle(s.userId)} />
+                            <span className={s.nick ? undefined : "student-missing"}>
+                                {s.nick ?? `User #${s.userId}`}
+                            </span>
+                        </label>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
 }
 
 type Errors = Partial<Record<"title" | "description" | "active" | "due", string>>;
@@ -43,6 +104,7 @@ async function createAssignment(task : TaskForm) {
     });
 
     if (response.status === 403) throw new Error("only teachers of this course can add assignments");
+    if (response.status === 400) throw new Error("check the dates and the assigned students");
     if (!response.ok) throw new Error(`Creation failed: ${response.status}`);
 }
 
@@ -85,13 +147,18 @@ export default function NewAssignmentPage() {
 
     // The backend checks the role again on submit; this only avoids showing a form that would fail.
     const [course, setCourse] = useState<
-        { id : string, info? : CourseInfo | null, error? : string } | null
+        { id : string, data? : CourseData | null, error? : string } | null
     >(null);
+    const [selected, setSelected] = useState<Set<number>>(new Set());
 
     useEffect(() => {
         let cancelled = false;
         getCourse(courseId)
-            .then(info => { if (!cancelled) setCourse({ id: courseId, info }); })
+            .then(data => {
+                if (cancelled) return;
+                setCourse({ id: courseId, data });
+                setSelected(new Set(data?.students.map(s => s.userId)));  // everyone by default
+            })
             .catch(e => { if (!cancelled) setCourse({ id: courseId, error: String(e.message ?? e) }); });
         return () => { cancelled = true; };
     }, [courseId]);
@@ -124,7 +191,8 @@ export default function NewAssignmentPage() {
                 description,
                 active: dates.active,
                 due: dates.due,
-                courseId: Number(courseId)
+                courseId: Number(courseId),
+                studentIds: [...selected]
             });
             navigate(coursePath);
         } catch (err) {
@@ -137,12 +205,13 @@ export default function NewAssignmentPage() {
 
     if (!current) return <p className="assignment-state">Loading…</p>;
     if (current.error) return <p className="assignment-state">Could not load the course: {current.error}</p>;
-    if (!current.info) return (
+    if (!current.data) return (
         <p className="assignment-state">
             Course not found, or you are not a member. <Link to="/courses">Back to courses</Link>
         </p>
     );
-    if (current.info.myRole !== "TEACHER") return (
+    const { info, students } = current.data;
+    if (info.myRole !== "TEACHER") return (
         <p className="assignment-state">
             Only teachers of this course can add assignments. <Link to={coursePath}>Back to the course</Link>
         </p>
@@ -150,7 +219,7 @@ export default function NewAssignmentPage() {
 
     return (
         <form id="newAssignment" onSubmit={onSubmit} noValidate>
-            <Link to={coursePath} className="assignment-back">← {current.info.sourceId}</Link>
+            <Link to={coursePath} className="assignment-back">← {info.sourceId}</Link>
             <header className="assignment-header">
                 <h1>New assignment</h1>
                 <p>Students will see it once it opens. Competencies are matched automatically after creation.</p>
@@ -215,11 +284,19 @@ export default function NewAssignmentPage() {
                         {errors.due && <span className="field-error">{errors.due}</span>}
                     </div>
                 </div>
+
+                <div className="field">
+                    <span className="field-label">Assigned students</span>
+                    <StudentPicker students={students} selected={selected} onChange={setSelected} />
+                    {students.length > 0 && selected.size === 0 && (
+                        <span className="field-hint">No students selected: nobody will see this assignment.</span>
+                    )}
+                </div>
             </div>
 
             {submitError && (
                 <div className="submit-error" role="alert">
-                    Could not create the assignment ({submitError}). Check the dates and try again.
+                    Could not create the assignment: {submitError}.
                 </div>
             )}
 

@@ -255,3 +255,80 @@ form#newAssignment {
 .assignment-back:hover {
     color: var(--text-h);
 }
+
+/* ---- assigned students ---- */
+
+#newAssignment .field-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--subtext1);
+}
+
+.student-picker {
+    display: flex;
+    flex-direction: column;
+
+    background-color: var(--mantle);
+    border: solid 1px var(--surface0);
+    border-radius: 8px;
+}
+
+.student-picker ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    max-height: 260px;
+    overflow-y: auto;
+
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+}
+
+#newAssignment .student-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    padding: 6px 8px;
+    border-radius: 6px;
+
+    font-size: 0.9rem;
+    font-weight: 400;
+    color: var(--text);
+    cursor: pointer;
+}
+
+#newAssignment .student-option:hover {
+    background-color: var(--base);
+}
+
+#newAssignment .student-all {
+    padding: 10px 14px;
+    border-bottom: solid 1px var(--surface0);
+    border-radius: 8px 8px 0 0;
+    font-weight: 600;
+}
+
+/* overrides the text-input look of "#newAssignment input" */
+#newAssignment .student-option input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    flex-shrink: 0;
+    accent-color: var(--accent);
+    box-shadow: none;
+}
+
+.student-count {
+    margin-left: auto;
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: var(--subtext0);
+    font-variant-numeric: tabular-nums;
+}
+
+.student-missing {
+    color: var(--subtext0);
+    font-style: italic;
+}

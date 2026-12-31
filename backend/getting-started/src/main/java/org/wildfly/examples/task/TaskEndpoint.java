@@ -22,12 +22,15 @@ import org.wildfly.examples.competence.Competence;
 import org.wildfly.examples.course.Course;
 import org.wildfly.examples.course.CourseMember;
 import org.wildfly.examples.course.CourseRepository;
+import org.wildfly.examples.user.User;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Path("/api/task")
@@ -85,7 +88,8 @@ public class TaskEndpoint {
             LocalDateTime active,
             @JsonFormat(shape = JsonFormat.Shape.STRING)
             LocalDateTime due,
-            long courseId      // the teacher is the logged-in user, not a field of the request
+            long courseId,     // the teacher is the logged-in user, not a field of the request
+            List<Long> studentIds  // assigned students (user_task); each must be a STUDENT of the course
     ) {}
 
     @POST
@@ -97,12 +101,19 @@ public class TaskEndpoint {
             throw new ForbiddenException();
         if (createTask.active.isBefore(LocalDateTime.now())) return Response.status(Response.Status.BAD_REQUEST).build();
 
+        final Set<Long> studentIds = createTask.studentIds == null ? Set.of() : new HashSet<>(createTask.studentIds);
+        final List<User> students = courses.studentsAmong(createTask.courseId, studentIds);
+        if (students.size() != studentIds.size())
+            throw new BadRequestException("Every assigned user must be a student of this course");
+
         final Task task = new Task(
                 createTask.title, createTask.description, createTask.active,
                 createTask.due, currentUser.id(), em.find(Course.class, createTask.courseId)
         );
 
         em.persist(task);
+        // User owns the user_task mapping, so the rows are written from its side
+        for (User student : students) student.getTasks().add(task);
         em.persist(new TaskQueue(task, TaskQueue.State.WAITING));
         taskQueued.fire(task);
 

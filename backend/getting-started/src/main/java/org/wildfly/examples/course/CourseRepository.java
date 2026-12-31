@@ -5,6 +5,10 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
 
+import org.wildfly.examples.user.User;
+
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 @ApplicationScoped
@@ -28,6 +32,23 @@ public class CourseRepository {
                 .setParameter("courseId", courseId)
                 .setParameter("userId", userId)
                 .getResultStream().findFirst();
+    }
+
+    /**
+     * The users among {@code userIds} who are students of the course. Ids of non-members, of
+     * teachers and of unknown users are left out, so compare the sizes to detect them.
+     */
+    public List<User> studentsAmong(long courseId, Collection<Long> userIds) {
+        if (userIds.isEmpty()) return List.of();  // "IN ()" is not valid SQL
+
+        return em.createQuery("""
+                SELECT m.user FROM CourseMember m
+                WHERE m.course.id = :courseId AND m.role = :role AND m.user.id IN :ids
+                """, User.class)
+                .setParameter("courseId", courseId)
+                .setParameter("role", CourseMember.Role.STUDENT)
+                .setParameter("ids", userIds)
+                .getResultList();
     }
 
     /** Whether the user has the given role in the course. */
