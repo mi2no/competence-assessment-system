@@ -7,6 +7,9 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import org.wildfly.examples.user.User;
+import org.wildfly.examples.user.UserDirectories;
+import org.wildfly.examples.user.UserInfo;
+import org.wildfly.examples.user.UserRepository;
 
 import java.time.Instant;
 import java.util.List;
@@ -24,6 +27,12 @@ public class AuthEndpoint {
 
     @Inject
     CurrentUser currentUser;
+
+    @Inject
+    UserRepository users;
+
+    @Inject
+    UserDirectories directories;
 
     public record LoginMethodDTO(String id, String displayName) {}
 
@@ -63,14 +72,18 @@ public class AuthEndpoint {
         return new TokenDTO(issued.token(), user.getId(), TokenService.roleOf(user), issued.expiresAt());
     }
 
-    public record MeDTO(int userId, String source) {}
+    public record MeDTO(int id, String nick) {}
 
-    /** Who the token belongs to; handy to check that a token works. */
+    /** The logged-in user: id from the token, personal data from the user's source. */
     @GET
     @Path("/me")
     @RolesAllowed({Roles.STUDENT, Roles.TEACHER})
     @Produces(MediaType.APPLICATION_JSON)
     public MeDTO me() {
-        return new MeDTO(currentUser.id(), currentUser.source());
+        final User user = users.find(currentUser.id())
+                .orElseThrow(() -> new NotAuthorizedException("Bearer"));  // token of a deleted user
+        final UserInfo info = directories.infoOf(user);
+
+        return new MeDTO(user.getId(), info.nick());
     }
 }
