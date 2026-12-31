@@ -132,7 +132,12 @@ export default function CoursePage() {
             <div className="course-columns">
                 <div className="course-column">
                     <section className="course-section">
-                        <h2>Assignments</h2>
+                        <div className="course-section-head">
+                            <h2>Assignments</h2>
+                            {course.myRole === "TEACHER" && (
+                                <Link to={`/course/${course.id}/create`} className="course-add">+ New assignment</Link>
+                            )}
+                        </div>
                         {tasks.length === 0
                             ? <p className="course-empty">No assignments yet.</p>
                             : (

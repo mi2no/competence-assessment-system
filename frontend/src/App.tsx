@@ -49,9 +49,9 @@ function Shell() {
         <Routes>
           <Route path="/" element={<Tasks />} />
           <Route path="/task/:id" element={<TaskPage />} />
-          <Route path="/create" element={<NewAssignmentPage />} />
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/course/:id" element={<CoursePage />} />
+          <Route path="/course/:id/create" element={<NewAssignmentPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/profile/:userId" element={<ProfilePage />} />
         </Routes>

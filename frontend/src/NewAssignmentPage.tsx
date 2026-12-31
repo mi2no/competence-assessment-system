@@ -1,23 +1,33 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { SubmitEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { apiFetch, useSession } from "./auth.ts";
+import { apiFetch } from "./auth.ts";
 
 import './NewAssignmentPage.css'
-
-// TODO: take this from the selected course once courses exist
-const COURSE_ID = 1;
 
 type TaskForm = {
     title : string,
     description : string,
     active : string,   // LocalDateTime, "YYYY-MM-DDTHH:mm"
     due : string,
-    teacherId : number,
     courseId : number
+}
+
+/** The part of GET /api/course/{id} this page needs. */
+type CourseInfo = {
+    sourceId : string,
+    myRole : "STUDENT" | "TEACHER"
+}
+
+/** null = not found or not a member (the backend answers 404 for both). */
+async function getCourse(courseId : string) : Promise<CourseInfo | null> {
+    const response = await apiFetch(`/api/course/${courseId}`);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
+    return await response.json() as CourseInfo;
 }
 
 type Errors = Partial<Record<"title" | "description" | "active" | "due", string>>;
@@ -32,9 +42,8 @@ async function createAssignment(task : TaskForm) {
         body: JSON.stringify(task)
     });
 
-    if (!response.ok) {
-        throw new Error(`Creation failed: ${response.status}`);
-    }
+    if (response.status === 403) throw new Error("only teachers of this course can add assignments");
+    if (!response.ok) throw new Error(`Creation failed: ${response.status}`);
 }
 
 /** Formats a date as the value of <input type="datetime-local"> (local time, minute precision). */
@@ -71,7 +80,21 @@ function validate(title : string, description : string, active : string, due : s
 
 export default function NewAssignmentPage() {
     const navigate = useNavigate();
-    const session = useSession();
+    const { id: courseId = "" } = useParams();
+    const coursePath = `/course/${courseId}`;
+
+    // The backend checks the role again on submit; this only avoids showing a form that would fail.
+    const [course, setCourse] = useState<
+        { id : string, info? : CourseInfo | null, error? : string } | null
+    >(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        getCourse(courseId)
+            .then(info => { if (!cancelled) setCourse({ id: courseId, info }); })
+            .catch(e => { if (!cancelled) setCourse({ id: courseId, error: String(e.message ?? e) }); });
+        return () => { cancelled = true; };
+    }, [courseId]);
 
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
@@ -101,18 +124,33 @@ export default function NewAssignmentPage() {
                 description,
                 active: dates.active,
                 due: dates.due,
-                teacherId: session.userId,
-                courseId: COURSE_ID
+                courseId: Number(courseId)
             });
-            navigate("/");
+            navigate(coursePath);
         } catch (err) {
             setSubmitError(err instanceof Error ? err.message : String(err));
             setSubmitting(false);
         }
     };
 
+    const current = course?.id === courseId ? course : null;
+
+    if (!current) return <p className="assignment-state">Loading…</p>;
+    if (current.error) return <p className="assignment-state">Could not load the course: {current.error}</p>;
+    if (!current.info) return (
+        <p className="assignment-state">
+            Course not found, or you are not a member. <Link to="/courses">Back to courses</Link>
+        </p>
+    );
+    if (current.info.myRole !== "TEACHER") return (
+        <p className="assignment-state">
+            Only teachers of this course can add assignments. <Link to={coursePath}>Back to the course</Link>
+        </p>
+    );
+
     return (
         <form id="newAssignment" onSubmit={onSubmit} noValidate>
+            <Link to={coursePath} className="assignment-back">← {current.info.sourceId}</Link>
             <header className="assignment-header">
                 <h1>New assignment</h1>
                 <p>Students will see it once it opens. Competencies are matched automatically after creation.</p>
@@ -186,7 +224,7 @@ export default function NewAssignmentPage() {
             )}
 
             <div className="assignment-actions">
-                <Link to="/" className="button secondary">Cancel</Link>
+                <Link to={coursePath} className="button secondary">Cancel</Link>
                 <button type="submit" className="button primary" disabled={submitting}>
                     {submitting ? "Creating…" : "Create assignment"}
                 </button>

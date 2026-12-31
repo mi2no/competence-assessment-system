@@ -85,8 +85,7 @@ public class TaskEndpoint {
             LocalDateTime active,
             @JsonFormat(shape = JsonFormat.Shape.STRING)
             LocalDateTime due,
-            long teacherId,
-            long courseId
+            long courseId      // the teacher is the logged-in user, not a field of the request
     ) {}
 
     @POST

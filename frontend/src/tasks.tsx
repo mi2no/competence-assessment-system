@@ -43,9 +43,6 @@ export default function Tasks() {
                 <button>Overdue</button>
                 <button>Done</button>
             </ul>
-            <Link to={"/create"}>
-                <span>New assignment</span>
-            </Link>
             <ul id="taskList">
                 {tasks.map(task => (
                     <Link to={`/task/${task.id}`} key={task.id} className="service">

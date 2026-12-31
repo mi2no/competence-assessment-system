@@ -111,6 +111,28 @@
     color: var(--text-h);
 }
 
+.course-section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.course-add {
+    padding: 4px 12px;
+
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #fff;
+    text-decoration: none;
+    background-color: var(--accent);
+    border-radius: 8px;
+}
+
+.course-add:hover {
+    filter: brightness(1.08);
+}
+
 .course-empty {
     margin: 0;
     font-size: 0.85rem;

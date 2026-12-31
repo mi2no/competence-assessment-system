@@ -238,3 +238,20 @@ form#newAssignment {
 #newAssignment .button.secondary:hover {
     background-color: var(--base);
 }
+
+.assignment-state {
+    padding: 20px;
+    color: var(--subtext0);
+    font-family: var(--plus-jakarta-sans);
+}
+
+.assignment-back {
+    align-self: flex-start;
+    font-size: 0.85rem;
+    color: var(--subtext0);
+    text-decoration: none;
+}
+
+.assignment-back:hover {
+    color: var(--text-h);
+}
