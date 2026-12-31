@@ -1,13 +1,16 @@
 package org.wildfly.examples.artifact;
 
-import dev.langchain4j.invocation.InvocationParameters;
 import jakarta.annotation.Resource;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Initialized;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.event.TransactionPhase;
+import jakarta.enterprise.inject.Any;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
+import jakarta.enterprise.inject.literal.NamedLiteral;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
@@ -17,7 +20,12 @@ import org.wildfly.examples.analysis.Analysis;
 import org.wildfly.examples.analysis.AnalysisRepository;
 import org.wildfly.examples.analysis.Evidence;
 import org.wildfly.examples.competence.Competence;
-import org.wildfly.examples.competence.CompetenceIndexer;
+import org.wildfly.examples.competence.retrieval.CandidateRetrieval;
+import org.wildfly.examples.competence.retrieval.Candidates;
+import org.wildfly.examples.competence.retrieval.RetrievalInput;
+import org.wildfly.examples.course.AssessmentCriteria;
+import org.wildfly.examples.course.Course;
+import org.wildfly.examples.course.CourseRepository;
 import org.wildfly.examples.competence.CompetenceRepository;
 import org.wildfly.examples.task.Task;
 import org.wildfly.examples.task.TaskAnalysisWorker;
@@ -25,8 +33,6 @@ import org.wildfly.examples.task.TaskEndpoint;
 import org.wildfly.examples.task.TaskRepository;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -48,11 +54,23 @@ public class ArtifactAnalysisWorker {
     @Inject
     ArtifactDescriber describer;
 
+    /** Which {@link CompetenceAssessor} checks the candidates: its {@code @Named} value, "single" or "batch". */
     @Inject
-    ArtifactAnalyzer analyzer;
+    @ConfigProperty(name = "artifact.assessment", defaultValue = SingleCompetenceAssessor.NAME)
+    String assessment;
 
     @Inject
-    CompetenceIndexer indexer;
+    @Any
+    Instance<CompetenceAssessor> assessors;
+
+    @Inject
+    CandidateRetrieval retrieval;
+
+    @Inject
+    CriterionAnalyzer criterionAnalyzer;
+
+    @Inject
+    CourseRepository courseRepo;
 
     @Resource
     ManagedExecutorService executor;
@@ -107,130 +125,93 @@ public class ArtifactAnalysisWorker {
         }
     }
 
-    static void RRF(List<CompetenceIndexer.Match> matches, Map<Integer, Double> map, double weight) {
-        for (int i = 0; i < matches.size(); ++i) {
-            double score = map.getOrDefault(matches.get(i).competenceId(), 0.);
-            score += weight / (60 + i + 1);
-            map.put(matches.get(i).competenceId(), score);
-        }
-    }
-
-    static String firstSentence(String text) {
-        if (text == null || text.isBlank()) return "";
-        final String first = text.strip().split("(?<=[.!?])\\s+", 2)[0];
-        return first.length() > 200 ? first.substring(0, 200) + "..." : first;
-    }
-
-    private void analyze(Artifact item) {
-        final int topK = 20;
-
+    private void analyze(Artifact item) throws IOException {
         final Task task = item.getTask();
-        final List<ArtifactStorage.FileInfo> files = artifactStorage.getStructure(item.uuid);
-        final InvocationParameters params = InvocationParameters.from(Map.of("uuid", item.uuid));
+        // the same text for the describer and the analyzers
+        final String solution = artifactStorage.solutionText(item.uuid);
+        final String description = describer.describe(task.getDescription(), solution);
 
+        // the solution group of the retriever; the assignment group was retrieved with the task
+        final RetrievalInput input = new RetrievalInput(null, null, null, description);
         final Map<Integer, Double> competenceMap = new HashMap<>();
+        for (Candidates.Candidate c : retrieval.retriever().retrieve(input).candidates())
+            competenceMap.put(c.competenceId(), c.score());
 
-        final StringBuilder structure = new StringBuilder();
-        for (var file : files) structure.append(file.name()).append('\n');
+        // joined as the retriever joins its groups: a competence from either is a candidate,
+        // with the higher score (used only for the order)
+        for (var taskComp : taskRepo.initializeCompetencies(task.getId()))
+            competenceMap.merge(taskComp.getCompetence().id, taskComp.getScore(), Math::max);
 
-        final String description = describer.describe(task.getDescription(), structure.toString(), params);
-
-        //final List<CompetenceIndexer.Match> fromDescriptionDivided;
-        {
-            final String[] divided = description.split("\n");
-
-            for (String s : divided) {
-                if (s.isBlank()) continue;
-
-                final List<CompetenceIndexer.Match> matches = indexer.search(
-                        String.format("""
-Instruct:Given an observation about a student's program, retrieve competencies demonstrated by it
-Query:%s""",
-                                s), topK);
-
-                RRF(matches, competenceMap, 1);
-            }
-
-            /*fromDescriptionDivided  = competenceMap.entrySet().stream()
-                    .map(e -> new CompetenceIndexer.Match(e.getKey(), "", e.getValue()))
-                    .sorted(Comparator.comparingDouble(CompetenceIndexer.Match::score).reversed())
-                    .limit(topK).toList();*/
-
-            competenceMap.entrySet().stream()
-                    .sorted(Map.Entry.comparingByValue())
-                    .limit(competenceMap.size() - topK).forEach(
-                            e -> competenceMap.remove(e.getKey())
-                    );
-        }
-
-        // The score here doesn't actually make any sense
-        // so we could use a HashSet instead. But it is used
-        // to sort the list when adding to the prompt
-        for (var taskComp : taskRepo.initializeCompetencies(task.getId())) {
-            final int id = taskComp.getCompetence().id;
-            final double prevScore = competenceMap.getOrDefault(id, 0.);
-
-            competenceMap.put(id, Math.max(prevScore, taskComp.getScore()));
-        }
-
-        // Final prompt assembly
-        final StringBuilder catalogue = new StringBuilder();
-        competenceMap.entrySet().stream()
-                .sorted(Map.Entry.<Integer, Double>comparingByValue().reversed())
-                .forEach(
-                        match -> {
-                            final int id = match.getKey();
-                            final Competence c = em.find(Competence.class, id);
-
-                            System.out.println(c.name);
-                            catalogue.append('[').append(id).append("] ").append(c.name.strip());
-
-                            final String first = firstSentence(c.description);
-                            if (!first.isEmpty()) catalogue.append(": ").append(first);
-                            catalogue.append('\n');
-                        }
-                );
-
-        final StringBuilder solution = new StringBuilder();
-        for (var file : files) {
-            String content;
-
-            try {
-                final var data = artifactStorage.getFile(item.getUuid(), file.name());
-                //if (data == null) return "File specified by path doesn't exist";
-
-                try (final InputStream stream = data.stream()) {
-                    final byte[] bytes = stream.readNBytes(ArtifactTools.MAX_BYTES + 1);
-                    //final boolean truncated = bytes.length > ArtifactTools.MAX_BYTES;
-
-                    content = new String(bytes, 0, Math.min(bytes.length, ArtifactTools.MAX_BYTES), StandardCharsets.UTF_8);
-                }
-            }
-            catch (IOException e) {
-                content = "ERROR"; // TODO propper error handling
-            }
-
-            solution.append("===").append(file.name()).append("===\n")
-                    .append(content).append('\n');
-        }
+        // Candidates, most relevant first
+        final List<Competence> candidates = competenceMap.entrySet().stream()
+                .sorted(Map.Entry.<Integer, Double>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .map(match -> em.find(Competence.class, match.getKey()))
+                .filter(Objects::nonNull)
+                .toList();
+        candidates.forEach(c -> System.out.println(c.name));
 
         final Analysis analysis = analysisRepo.create(item, description);
 
-        final ArtifactAnalyzer.ExtractionResult result =
-                analyzer.analyze(catalogue.toString(), task.getDescription(), solution.toString());
+        final List<CompetenceAssessor.Assessment> assessments =
+                assessor().assess(candidates, task.getDescription(), solution);
 
-        if (result != null) {
-            for (var entry : result.assessments()) {
-                if (!entry.verdict()) continue;
+        final Set<Integer> saved = new HashSet<>();
+        for (var entry : assessments) {
+            if (!entry.demonstrated()) continue;
 
-                if (!competenceMap.containsKey(entry.candidate())) {
-                    System.out.printf("Found made-up competence %d\n", entry.candidate());
+            if (!competenceMap.containsKey(entry.competenceId())) {
+                System.out.printf("Found made-up competence %d\n", entry.competenceId());
+                continue;
+            }
+            if (!saved.add(entry.competenceId())) continue; // assessed twice
+
+            final Competence c = em.find(Competence.class, entry.competenceId());
+            analysisRepo.createEvidence(analysis, c, entry.evidence());
+        }
+
+        checkCriteria(analysis, task, solution);
+    }
+
+    /**
+     * Every assessment criterion of the task's course that can be judged from an artifact, each in its
+     * own request, with no retrieval: a course has few criteria. Saved with the analysis: the ones met,
+     * and the ones rejected with a reason. A plain rejection ("none") is not saved.
+     */
+    private void checkCriteria(Analysis analysis, Task task, String solution) {
+        final Course course = courseRepo.getCourse(task.getCourse().getId());
+        if (course == null) return; // no criteria for this course
+
+        for (AssessmentCriteria criteria : course.getAssessmentCriteria()) {
+            if (!criteria.isArtifact()) continue;
+            try {
+                final CriterionAnalyzer.Verdict verdict =
+                        criterionAnalyzer.analyze(task.getDescription(), solution, criteria.getCriterion());
+                if (verdict == null) {
+                    System.out.printf("Criterion %d: no answer (fallback)%n", criteria.getId());
                     continue;
                 }
-
-                final Competence c = em.find(Competence.class, entry.candidate());
-                analysisRepo.createEvidence(analysis, c, entry.evidence());
+                if (isNone(verdict.evidence())) {
+                    if (verdict.met()) System.out.printf("Criterion %d: met without evidence, not saved%n", criteria.getId());
+                    continue;
+                }
+                analysisRepo.createCriteriaEvidence(analysis, criteria, verdict.met(), verdict.evidence());
+            } catch (Exception e) {
+                System.out.printf("Criterion %d failed: %s%n", criteria.getId(), e);
             }
         }
+    }
+
+    /** No evidence: empty, or "none" as the analyzers write it for a rejection. */
+    static boolean isNone(String evidence) {
+        return evidence == null || evidence.isBlank()
+                || evidence.strip().replaceAll("[.\"']", "").equalsIgnoreCase("none");
+    }
+    private CompetenceAssessor assessor() {
+        final Instance<CompetenceAssessor> selected = assessors.select(NamedLiteral.of(assessment));
+        if (!selected.isResolvable())
+            throw new IllegalStateException("Unknown artifact.assessment: " + assessment
+                    + " (known: " + SingleCompetenceAssessor.NAME + ", " + BatchCompetenceAssessor.NAME + ")");
+        return selected.get();
     }
 }

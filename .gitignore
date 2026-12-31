@@ -44,3 +44,5 @@ application-local.yaml
 .venv
 
 paper/
+# Node dependencies
+node_modules/

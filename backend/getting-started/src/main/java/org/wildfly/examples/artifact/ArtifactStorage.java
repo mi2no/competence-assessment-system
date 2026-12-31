@@ -7,6 +7,7 @@ import jakarta.ws.rs.core.StreamingOutput;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -84,6 +85,47 @@ public class ArtifactStorage {
         }
 
         return null;
+    }
+
+    /** The largest part of one file put into a prompt; the rest is cut off. */
+    public static final int MAX_FILE_BYTES = 50_000;
+
+    /**
+     * All text files of an artifact, each under a "=== path ===" header: the solution as the describer
+     * and the analyzer get it. Directories and binary files are skipped, files over
+     * {@link #MAX_FILE_BYTES} are cut off.
+     */
+    public String solutionText(UUID artifactId) throws IOException {
+        final File file = root.resolve(artifactId + ".zip").toFile();
+        if (!file.exists()) throw new FileNotFoundException("No artifact " + artifactId);
+
+        final StringBuilder s = new StringBuilder();
+        try (final ZipFile zip = new ZipFile(file)) {
+            for (final ZipEntry entry : Collections.list(zip.entries())) {
+                if (entry.isDirectory()) continue;
+
+                final byte[] bytes;
+                try (final InputStream in = zip.getInputStream(entry)) {
+                    bytes = in.readNBytes(MAX_FILE_BYTES + 1);
+                }
+                if (isBinary(bytes)) continue;
+
+                final boolean truncated = bytes.length > MAX_FILE_BYTES;
+                s.append("=== ").append(entry.getName()).append(" ===\n")
+                        .append(new String(bytes, 0, Math.min(bytes.length, MAX_FILE_BYTES),
+                                StandardCharsets.UTF_8).stripTrailing())
+                        .append(truncated ? "\n[... file truncated to " + MAX_FILE_BYTES + " bytes]" : "")
+                        .append("\n\n");
+            }
+        }
+        return s.toString();
+    }
+
+    /** A NUL byte among the first bytes: text files, UTF-8 included, have none. */
+    private static boolean isBinary(byte[] bytes) {
+        for (int i = 0; i < Math.min(bytes.length, 8000); i++)
+            if (bytes[i] == 0) return true;
+        return false;
     }
 
     public record StoredFileData (

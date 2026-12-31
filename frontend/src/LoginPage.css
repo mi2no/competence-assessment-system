@@ -1,0 +1,166 @@
+#loginPage {
+    grid-column: 1 / -1;   /* #root is a nav + main grid; the login page takes all of it */
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    min-height: 100vh;
+    padding: 20px;
+    box-sizing: border-box;
+
+    font-family: var(--plus-jakarta-sans);
+}
+
+.login-card {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+
+    width: 100%;
+    max-width: 380px;
+    padding: 32px;
+    box-sizing: border-box;
+
+    background-color: var(--base);
+    border: solid 1px var(--crust);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+}
+
+.login-header h1 {
+    margin: 0 0 4px;
+    font-size: 1.5rem;
+    color: var(--text-h);
+}
+
+.login-header p,
+.login-muted {
+    color: var(--subtext0);
+    font-size: 0.9rem;
+}
+
+/* ---- method switcher ---- */
+
+.login-methods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+
+    background-color: var(--mantle);
+    border: solid 1px var(--surface0);
+    border-radius: 8px;
+}
+
+.login-methods button {
+    flex: 1;
+    padding: 6px 10px;
+
+    font: inherit;
+    font-size: 0.85rem;
+    color: var(--subtext0);
+    background: none;
+
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.login-methods button:hover {
+    color: var(--text-h);
+}
+
+.login-methods button[aria-selected="true"] {
+    color: var(--text-h);
+    background-color: var(--base);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+/* ---- form ---- */
+
+.login-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.login-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.login-field label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--subtext1);
+}
+
+.login-field input {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10px 12px;
+
+    font: inherit;
+    font-size: 0.95rem;
+    color: var(--text-h);
+    background-color: var(--mantle);
+
+    border: solid 1px var(--surface0);
+    border-radius: 8px;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.login-field input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-bg);
+}
+
+.login-field input[aria-invalid="true"] {
+    border-color: #d20f39;
+}
+
+.login-error {
+    padding: 10px 12px;
+
+    font-size: 0.85rem;
+    color: #d20f39;
+    background-color: rgba(210, 15, 57, 0.08);
+    border: solid 1px rgba(210, 15, 57, 0.35);
+    border-radius: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+    .login-field input[aria-invalid="true"] { border-color: #e78284; }
+    .login-error {
+        color: #e78284;
+        background-color: rgba(231, 130, 132, 0.1);
+        border-color: rgba(231, 130, 132, 0.4);
+    }
+}
+
+.login-submit {
+    margin-top: 4px;
+    padding: 11px 20px;
+
+    font: inherit;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #fff;
+    background-color: var(--accent);
+
+    border: solid 1px var(--accent);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.login-submit:hover:not(:disabled) {
+    filter: brightness(1.08);
+}
+
+.login-submit:disabled {
+    opacity: 0.6;
+    cursor: default;
+}

@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 import ArtifactView from "./ArtifactView.tsx";
 
 import './TaskPage.css'
 import AnalysisView from "./AnalysisView.tsx";
+import { apiFetch } from "./auth.ts";
 
 export type Task = {
     id : number,
@@ -38,7 +41,7 @@ type TaskCompetence = {
 }
 
 async function getTask(id : number) {
-    const response = await fetch(`/api/task/get/${id}`);
+    const response = await apiFetch(`/api/task/get/${id}`);
 
     return await response.json().then(t => ({
         ...t,
@@ -48,13 +51,13 @@ async function getTask(id : number) {
 }
 
 async function getTaskCompetencies(taskId : number) {
-    const response = await fetch(`/api/task/competencies/${taskId}`);
+    const response = await apiFetch(`/api/task/competencies/${taskId}`);
 
     return await response.json() as TaskCompetence[];
 }
 
 async function getSolution(taskId : number) {
-    const response = await fetch(`/api/task/solution/${taskId}`);
+    const response = await apiFetch(`/api/task/solution/${taskId}`);
 
     if (!response.ok) return null;
 
@@ -67,7 +70,7 @@ async function getSolution(taskId : number) {
 async function submitSolution(form : HTMLFormElement, taskId : number) {
     const data = new FormData(form);
 
-    const response = await fetch(`/api/task/${taskId}/solution/upload`, {
+    const response = await apiFetch(`/api/task/${taskId}/solution/upload`, {
         method: "POST",
         body: data
     });
@@ -121,7 +124,9 @@ export default function TaskPage() {
                             )
                         )}
                     </ul>
-                    <div id="description">{task.description}</div>
+                    <div className="markdown">
+                        <Markdown remarkPlugins={[remarkGfm]}>{task.description}</Markdown>
+                    </div>
                     <div className="sectionName">
                         <h3>Solution</h3>
                         {solution !== null && 

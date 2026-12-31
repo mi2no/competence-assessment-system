@@ -1,5 +1,6 @@
 package org.wildfly.examples.competence;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 
@@ -21,6 +22,7 @@ public class Competence {
     @Column(nullable = false)
     public String name;
 
+    @JsonIgnore
     @ElementCollection
     @CollectionTable(
             name = "competence_alt_names",
@@ -36,6 +38,11 @@ public class Competence {
     public String description;
 
     public Competence() {}
+
+    /** ESCO alternative names (altLabels). A lazy collection: load it inside a transaction or with JOIN FETCH. */
+    public Set<String> getAltNames() {
+        return altNames;
+    }
 
     public Competence(Integer id, String conceptUri, String name, String skillType, String description) {
         this.id = id;

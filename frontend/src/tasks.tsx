@@ -1,6 +1,7 @@
 import './tasks.css';
 import { Link } from "react-router-dom";
 import { useState, useEffect } from 'react';
+import { apiFetch } from "./auth.ts";
 
 type Task = {
     id : number,
@@ -13,7 +14,7 @@ type Task = {
 }
 
 async function getTasks() {
-    const response = await fetch('/api/task/get');
+    const response = await apiFetch('/api/task/get');
 
     if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
 
@@ -29,7 +30,10 @@ export default function Tasks() {
     const [tasks, setTasks] = useState<Task[]>([]);
     
     useEffect(() => {
-        getTasks().then(arr => setTasks(arr));
+        getTasks().then(arr => {
+            console.log(arr);
+            setTasks(arr);
+        });
     }, []);
 
     return (
@@ -39,9 +43,6 @@ export default function Tasks() {
                 <button>Overdue</button>
                 <button>Done</button>
             </ul>
-            <Link to={"/create"}>
-                <span>New assignment</span>
-            </Link>
             <ul id="taskList">
                 {tasks.map(task => (
                     <Link to={`/task/${task.id}`} key={task.id} className="service">

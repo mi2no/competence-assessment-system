@@ -21,3 +21,23 @@ main {
   padding: 10px;
   overflow: auto;
 }
+nav a {
+  display: flex;
+}
+
+.nav-logout {
+  display: flex;
+  margin-top: auto;   /* pushed to the bottom of the nav */
+  padding: 2px;
+
+  color: var(--subtext0);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.nav-logout:hover {
+  color: var(--text-h);
+  background-color: var(--base);
+}

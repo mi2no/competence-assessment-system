@@ -111,3 +111,8 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+.markdown code {
+  font-family: var(--google-sans-code);
+  background-color: var(--base);
+}

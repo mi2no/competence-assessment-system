@@ -15,11 +15,16 @@ public class TaskRepository {
     EntityManager em;
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)
-    public List<TaskCompetence> initializeCompetencies(int taskId) {
+    public List<TaskCompetence> initializeCompetencies(long taskId) {
         final Task task = em.find(Task.class, taskId);
 
         Hibernate.initialize(task.getCompetences());
 
         return task.getCompetences();
+    }
+
+    public List<Task> getUserTasks(long userId) {
+        return em.createQuery("SELECT t FROM User u JOIN u.tasks t WHERE u.id = :userId", Task.class)
+                .setParameter("userId", userId).getResultList();
     }
 }

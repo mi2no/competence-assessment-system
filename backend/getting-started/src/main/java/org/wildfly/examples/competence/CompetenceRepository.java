@@ -22,4 +22,11 @@ public class CompetenceRepository {
                         Competence.class)
                 .setParameter("type1", "lang").setParameter("type2", "prog").getResultList();
     }
+
+    /** As {@link #getAllNoLangProg()}, with the alternative names loaded (they are a lazy collection). */
+    public List<Competence> getAllNoLangProgWithAltNames() {
+        return em.createQuery("SELECT DISTINCT c FROM Competence c LEFT JOIN FETCH c.altNames"
+                                + " WHERE c.skillType NOT IN (:type1, :type2)", Competence.class)
+                .setParameter("type1", "lang").setParameter("type2", "prog").getResultList();
+    }
 }

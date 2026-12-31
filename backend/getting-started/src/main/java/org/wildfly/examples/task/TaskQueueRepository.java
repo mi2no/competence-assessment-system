@@ -47,7 +47,7 @@ public class TaskQueueRepository {
     }
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)
-    public void finish(int id) {
+    public void finish(long id) {
         final TaskQueue queued = em.createQuery(
                 "SELECT q FROM TaskQueue q WHERE q.taskId = :id", TaskQueue.class
         ).setParameter("id", id).getSingleResultOrNull();
@@ -58,7 +58,7 @@ public class TaskQueueRepository {
     }
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)
-    public void fail(int id) {
+    public void fail(long id) {
         final TaskQueue queued = em.createQuery(
                 "SELECT q FROM TaskQueue q WHERE q.taskId = :id", TaskQueue.class
         ).setParameter("id", id).getSingleResultOrNull();

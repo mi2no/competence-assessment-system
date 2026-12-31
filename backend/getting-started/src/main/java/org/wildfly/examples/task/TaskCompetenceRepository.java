@@ -18,7 +18,7 @@ public class TaskCompetenceRepository {
      * non-owning side and will be loaded fresh from the database when needed.
      */
     @Transactional(Transactional.TxType.REQUIRES_NEW)
-    public TaskCompetence create(int taskId, int competenceId, double score) {
+    public TaskCompetence create(long taskId, int competenceId, double score) {
         final Task task = em.getReference(Task.class, taskId);
         final Competence competence = em.getReference(Competence.class, competenceId);
         final TaskCompetence tc = new TaskCompetence(task, competence, score);
