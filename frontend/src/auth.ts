@@ -4,7 +4,6 @@ import { createContext, useContext } from "react";
 export type Session = {
     token : string,      // JWT, sent as "Authorization: Bearer <token>"
     userId : number,
-    role : string,       // "student" | "teacher"
     methodId : string,   // login method the user came from
     expiresAt : number   // epoch milliseconds
 }
@@ -101,11 +100,10 @@ export async function requestLogin(methodId : string, fields : Record<string, st
     }
     if (!response.ok) throw new Error(`Login request failed: ${response.status}`);
 
-    const r = await response.json() as { token : string, userId : number, role : string, expiresAt : string };
+    const r = await response.json() as { token : string, userId : number, expiresAt : string };
     return {
         token: r.token,
         userId: r.userId,
-        role: r.role,
         methodId,
         expiresAt: new Date(r.expiresAt).getTime()
     };

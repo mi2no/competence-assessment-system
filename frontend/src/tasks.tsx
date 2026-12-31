@@ -30,7 +30,10 @@ export default function Tasks() {
     const [tasks, setTasks] = useState<Task[]>([]);
     
     useEffect(() => {
-        getTasks().then(arr => setTasks(arr));
+        getTasks().then(arr => {
+            console.log(arr);
+            setTasks(arr);
+        });
     }, []);
 
     return (

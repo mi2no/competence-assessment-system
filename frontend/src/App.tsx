@@ -8,9 +8,11 @@ import Tasks from './tasks.tsx'
 import TaskPage from "./TaskPage.tsx";
 import NewAssignmentPage from "./NewAssignmentPage.tsx";
 import ProfilePage from "./ProfilePage.tsx";
+import CoursesPage from "./CoursesPage.tsx";
 
 import profile from './assets/profile.svg'
 import assignment from './assets/assignment.svg';
+import course from './assets/course.svg';
 import chat from './assets/chat.svg'
 
 function Shell() {
@@ -26,6 +28,9 @@ function Shell() {
         </Link>
         <Link to="/" aria-label="Assignments">
           <img src={assignment} alt=""/>
+        </Link>
+        <Link to="/courses" aria-label="Courses">
+          <img src={course} alt=""/>
         </Link>
         <img src={chat} alt=""/>
 
@@ -44,6 +49,7 @@ function Shell() {
           <Route path="/" element={<Tasks />} />
           <Route path="/task/:id" element={<TaskPage />} />
           <Route path="/create" element={<NewAssignmentPage />} />
+          <Route path="/courses" element={<CoursesPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/profile/:userId" element={<ProfilePage />} />
         </Routes>

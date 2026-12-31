@@ -72,7 +72,7 @@ public class TokenService {
         claims.put("iss", issuer);
         claims.put("sub", userId);
         claims.put("upn", userId);                                  // principal name in MP-JWT
-        claims.put("groups", List.of(roleOf(user)));                // checked by @RolesAllowed
+        claims.put("groups", List.of(Roles.USER));                  // checked by @RolesAllowed; course roles live in the DB
         claims.put(SOURCE_CLAIM, sourceId);
         claims.put("iat", now.getEpochSecond());
         claims.put("exp", expiresAt.getEpochSecond());
@@ -88,11 +88,6 @@ public class TokenService {
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("Cannot sign JWT", e);
         }
-    }
-
-    /** Roles are case-sensitive in @RolesAllowed, so they are always lower case. */
-    public static String roleOf(User user) {
-        return user.getType().toLowerCase(Locale.ROOT);
     }
 
     private String encode(String json) {

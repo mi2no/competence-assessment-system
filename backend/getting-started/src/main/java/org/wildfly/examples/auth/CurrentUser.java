@@ -19,10 +19,6 @@ public class CurrentUser {
         return Integer.parseInt(jwt.getSubject());
     }
 
-    public boolean hasRole(String role) {
-        return jwt.getGroups().contains(role);
-    }
-
     /** Login method the user came from (= source_type.name). */
     public String source() {
         return jwt.getClaim(TokenService.SOURCE_CLAIM);

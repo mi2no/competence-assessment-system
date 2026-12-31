@@ -179,7 +179,7 @@ public class ArtifactAnalysisWorker {
      * and the ones rejected with a reason. A plain rejection ("none") is not saved.
      */
     private void checkCriteria(Analysis analysis, Task task, String solution) {
-        final Course course = courseRepo.getCourse(task.getCourseId());
+        final Course course = courseRepo.getCourse(task.getCourse().getId());
         if (course == null) return; // no criteria for this course
 
         for (AssessmentCriteria criteria : course.getAssessmentCriteria()) {

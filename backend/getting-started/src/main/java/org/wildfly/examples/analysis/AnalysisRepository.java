@@ -1,12 +1,16 @@
 package org.wildfly.examples.analysis;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
 import org.wildfly.examples.artifact.Artifact;
+import org.wildfly.examples.auth.CurrentUser;
 import org.wildfly.examples.competence.Competence;
 import org.wildfly.examples.course.AssessmentCriteria;
+import org.wildfly.examples.course.CourseMember;
+import org.wildfly.examples.user.User;
 
 import java.time.LocalDateTime;
 
@@ -25,6 +29,22 @@ public class AnalysisRepository {
 
         em.persist(analysis);
         return analysis;
+    }
+
+    public boolean canAccess(long analysisId, User user) {
+        return em.createQuery("""
+            SELECT 1
+            FROM Analysis a
+            JOIN a.artifact ar
+            WHERE a.id = :analysisId
+              AND (ar.userId = :userId
+                   OR EXISTS (SELECT 1 FROM CourseMember m
+                              WHERE m.course = ar.task.course
+                                AND m.user.id = :userId
+                                AND m.role = :teacher))
+            """, Integer.class)
+                .setParameter("analysisId", analysisId).setParameter("userId", user.getId())
+                .setParameter("teacher", CourseMember.Role.TEACHER).setMaxResults(1).getSingleResultOrNull() != null;
     }
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)

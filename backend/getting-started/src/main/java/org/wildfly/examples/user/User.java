@@ -2,6 +2,13 @@ package org.wildfly.examples.user;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import org.wildfly.examples.course.Course;
+import org.wildfly.examples.course.CourseMember;
+import org.wildfly.examples.task.Task;
+
+import java.util.Set;
 
 /**
  * A user of this system. Personal data (name, e-mail, ...) is not stored here:
@@ -24,16 +31,24 @@ public class User {
     @Column(name = "source_id", nullable = false)
     private int sourceId;
 
-    /** Role in the system, e.g. "student" or "teacher". */
-    @Column(nullable = false)
-    private String type;
+    @JsonIgnore
+    @OneToMany(mappedBy = "user")
+    private Set<CourseMember> memberships;
+
+    @JsonIgnore
+    @ManyToMany
+    @JoinTable(
+            name = "user_task",
+            joinColumns = @JoinColumn(name = "user_id"),
+            inverseJoinColumns = @JoinColumn(name = "task_id")
+    )
+    private Set<Task> tasks;
 
     public User() {}
 
-    public User(SourceType sourceType, int sourceId, String type) {
+    public User(SourceType sourceType, int sourceId) {
         this.sourceType = sourceType;
         this.sourceId = sourceId;
-        this.type = type;
     }
 
     public int getId() {
@@ -48,7 +63,11 @@ public class User {
         return sourceId;
     }
 
-    public String getType() {
-        return type;
+    public Set<CourseMember> getMemberships() {
+        return memberships;
+    }
+
+    public Set<Task> getTasks() {
+        return tasks;
     }
 }

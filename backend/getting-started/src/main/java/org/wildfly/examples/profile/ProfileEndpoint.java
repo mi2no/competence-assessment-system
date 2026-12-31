@@ -13,7 +13,7 @@ import jakarta.ws.rs.core.MediaType;
 import java.util.List;
 
 @Path("/api/profile")
-@RolesAllowed({Roles.STUDENT, Roles.TEACHER})
+@RolesAllowed(Roles.USER)
 public class ProfileEndpoint {
 
     @Inject

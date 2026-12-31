@@ -22,4 +22,9 @@ public class TaskRepository {
 
         return task.getCompetences();
     }
+
+    public List<Task> getUserTasks(int userId) {
+        return em.createQuery("SELECT t FROM User u JOIN u.tasks t WHERE u.id = :userId", Task.class)
+                .setParameter("userId", userId).getResultList();
+    }
 }

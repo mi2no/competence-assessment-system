@@ -20,7 +20,7 @@ import java.util.logging.Level;
 import static dev.langchain4j.cdi.plugin.CommonLLMPluginCreator.LOGGER;
 
 @Path("/api/competence")
-@RolesAllowed({Roles.STUDENT, Roles.TEACHER})
+@RolesAllowed(Roles.USER)
 public class CompetenceEndpoint {
 
     @PersistenceContext(name = "getting-started-PU")

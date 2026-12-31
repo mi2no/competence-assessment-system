@@ -49,7 +49,6 @@ public class AuthEndpoint {
     public record TokenDTO(
             String token,
             int userId,
-            String role,
             @JsonFormat(shape = JsonFormat.Shape.STRING)
             Instant expiresAt
     ) {}
@@ -69,7 +68,7 @@ public class AuthEndpoint {
         final User user = method.login(new LoginRequest(body));
         final TokenService.IssuedToken issued = tokens.issue(user, method.id());
 
-        return new TokenDTO(issued.token(), user.getId(), TokenService.roleOf(user), issued.expiresAt());
+        return new TokenDTO(issued.token(), user.getId(), issued.expiresAt());
     }
 
     public record MeDTO(int id, String nick) {}
@@ -77,7 +76,7 @@ public class AuthEndpoint {
     /** The logged-in user: id from the token, personal data from the user's source. */
     @GET
     @Path("/me")
-    @RolesAllowed({Roles.STUDENT, Roles.TEACHER})
+    @RolesAllowed(Roles.USER)
     @Produces(MediaType.APPLICATION_JSON)
     public MeDTO me() {
         final User user = users.find(currentUser.id())

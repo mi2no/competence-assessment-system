@@ -8,7 +8,7 @@ import org.wildfly.examples.auth.Roles;
 
 @ApplicationPath("/hello")
 @LoginConfig(authMethod = "MP-JWT", realmName = "competence-assessment-system")
-@DeclareRoles({Roles.STUDENT, Roles.TEACHER})
+@DeclareRoles(Roles.USER)
 public class GettingStartedApplication extends Application {
 
 }

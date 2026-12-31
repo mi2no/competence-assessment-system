@@ -19,6 +19,9 @@ import org.wildfly.examples.artifact.Artifact;
 import org.wildfly.examples.artifact.ArtifactQueue;
 import org.wildfly.examples.artifact.ArtifactStorage;
 import org.wildfly.examples.competence.Competence;
+import org.wildfly.examples.course.Course;
+import org.wildfly.examples.course.CourseMember;
+import org.wildfly.examples.course.CourseRepository;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
@@ -28,7 +31,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Path("/api/task")
-@RolesAllowed({Roles.STUDENT, Roles.TEACHER})
+@RolesAllowed(Roles.USER)
 public class TaskEndpoint {
 
     @PersistenceContext(name = "getting-started-PU")
@@ -39,6 +42,11 @@ public class TaskEndpoint {
 
     @Inject
     CurrentUser currentUser;
+
+    @Inject
+    CourseRepository courses;
+    @Inject
+    private TaskRepository taskRepository;
 
     public record QueuedArtifact(
             UUID uuid
@@ -51,12 +59,11 @@ public class TaskEndpoint {
     Event<Task> taskQueued;
 
     @GET
+    @RolesAllowed(Roles.USER)
     @Path("/get")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getTasks() {
-        final List<Task> tasks = em.createQuery("SELECT t FROM Task t", Task.class).getResultList();
-
-        return Response.ok().entity(tasks).build();
+    public List<Task> getTasks() {
+        return taskRepository.getUserTasks(currentUser.id());
     }
 
     @GET
@@ -85,14 +92,15 @@ public class TaskEndpoint {
     @POST
     @Transactional
     @Path("/create")
-    @RolesAllowed(Roles.TEACHER)
     @Consumes(MediaType.APPLICATION_JSON)
     public Response createTask(CreateTaskDTO createTask) {
+        if (!courses.hasRole(createTask.courseId, currentUser.id(), CourseMember.Role.TEACHER))
+            throw new ForbiddenException();
         if (createTask.active.isBefore(LocalDateTime.now())) return Response.status(Response.Status.BAD_REQUEST).build();
 
         final Task task = new Task(
                 createTask.title, createTask.description, createTask.active,
-                createTask.due, currentUser.id(), createTask.courseId
+                createTask.due, currentUser.id(), em.find(Course.class, createTask.courseId)
         );
 
         em.persist(task);

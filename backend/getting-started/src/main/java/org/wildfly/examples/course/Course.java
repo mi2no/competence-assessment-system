@@ -1,10 +1,13 @@
 package org.wildfly.examples.course;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import org.wildfly.examples.user.SourceType;
+import org.wildfly.examples.user.User;
 
 import java.util.List;
+import java.util.Set;
 
 @Entity
 @Table(name = "course")
@@ -21,6 +24,11 @@ public class Course {
     @Column(name = "source_id")
     private String sourceId;
 
+    @JsonIgnore
+    @OneToMany(mappedBy = "course")
+    private Set<CourseMember> members;
+
+    @JsonIgnore
     @OneToMany(mappedBy = "course")
     private List<AssessmentCriteria> assessmentCriteria;
 
@@ -42,6 +50,10 @@ public class Course {
 
     public String getSourceId() {
         return sourceId;
+    }
+
+    public Set<CourseMember> getMembers() {
+        return members;
     }
 
     public List<AssessmentCriteria> getAssessmentCriteria() {

@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Path("/api/artifact")
-@RolesAllowed({Roles.STUDENT, Roles.TEACHER})
+@RolesAllowed(Roles.USER)
 public class ArtifactEndpoint {
     @PersistenceContext(name = "getting-started-PU")
     EntityManager em;

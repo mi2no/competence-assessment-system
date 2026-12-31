@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.wildfly.examples.course.Course;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -36,9 +37,10 @@ public class Task {
     @Column(name = "teacher_id")
     public Integer teacherId;
 
-    @NotNull
-    @Column(name = "course_id")
-    public Integer courseId;
+    @JsonIgnore
+    @ManyToOne
+    @JoinColumn(name = "course_id")
+    public Course course;
 
     @JsonIgnore
     @OneToMany(mappedBy = "task")
@@ -46,13 +48,13 @@ public class Task {
 
     public Task() {}
 
-    public Task(String title, String description, LocalDateTime creationDate, LocalDateTime dueDate, Integer teacherId, Integer courseId) {
+    public Task(String title, String description, LocalDateTime creationDate, LocalDateTime dueDate, Integer teacherId, Course course) {
         this.title = title;
         this.description = description;
         this.creationDate = creationDate;
         this.dueDate = dueDate;
         this.teacherId = teacherId;
-        this.courseId = courseId;
+        this.course = course;
     }
 
     public Integer getId() {
@@ -79,8 +81,8 @@ public class Task {
         return teacherId;
     }
 
-    public Integer getCourseId() {
-        return courseId;
+    public Course getCourse() {
+        return course;
     }
 
     public List<TaskCompetence> getCompetences() {
