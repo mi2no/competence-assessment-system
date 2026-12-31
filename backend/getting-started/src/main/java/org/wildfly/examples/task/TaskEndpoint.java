@@ -69,7 +69,7 @@ public class TaskEndpoint {
     @GET
     @Path("/get/{id}")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getTaskById(@PathParam("id") int id) {
+    public Response getTaskById(@PathParam("id") long id) {
         final Task task =
                 em.createQuery("SELECT t FROM Task t WHERE t.id = :id", Task.class)
                         .setParameter("id", id).getSingleResultOrNull();
@@ -85,8 +85,8 @@ public class TaskEndpoint {
             LocalDateTime active,
             @JsonFormat(shape = JsonFormat.Shape.STRING)
             LocalDateTime due,
-            int teacherId,
-            int courseId
+            long teacherId,
+            long courseId
     ) {}
 
     @POST
@@ -118,7 +118,7 @@ public class TaskEndpoint {
     @GET
     @Path("/competencies/{id}")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getTaskCompetencies(@PathParam("id") int id) {
+    public Response getTaskCompetencies(@PathParam("id") long id) {
         final List<TaskCompetence> taskCompetence =
             em.createQuery("SELECT tc FROM TaskCompetence tc JOIN FETCH tc.competence WHERE tc.task.id = :id", TaskCompetence.class)
                     .setParameter("id", id).getResultList();
@@ -134,7 +134,7 @@ public class TaskEndpoint {
     @GET
     @Path("/solution/{id}")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getTaskSolution(@PathParam("id") int id) {
+    public Response getTaskSolution(@PathParam("id") long id) {
         final Artifact solution =
                 em.createQuery("SELECT a FROM Artifact a WHERE a.task.id = :id AND a.userId = :userId", Artifact.class)
                         .setParameter("id", id)
@@ -149,9 +149,9 @@ public class TaskEndpoint {
     @Transactional
     @Path("{id}/solution/upload")
     @Consumes(MediaType.MULTIPART_FORM_DATA)
-    public Response uploadSolution(@PathParam("id") int taskId, MultipartFormDataInput input) {
+    public Response uploadSolution(@PathParam("id") long taskId, MultipartFormDataInput input) {
         { // Check if task of given id exists
-            final Integer id = em.createQuery("SELECT t.id FROM Task t WHERE t.id = :id", Integer.class)
+            final Long id = em.createQuery("SELECT t.id FROM Task t WHERE t.id = :id", Long.class)
                     .setParameter("id", taskId).getSingleResultOrNull();
 
             if (id == null) return Response.status(Response.Status.NOT_FOUND).build();

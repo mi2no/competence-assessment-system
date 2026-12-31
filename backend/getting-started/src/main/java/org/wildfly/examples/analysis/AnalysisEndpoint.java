@@ -35,7 +35,7 @@ public class AnalysisEndpoint {
     @GET
     @Path("/{id}/evidence")
     @Produces(MediaType.APPLICATION_JSON)
-    public List<EvidenceDTO> getAnalysisEvidence(@PathParam("id") int analysisId) {
+    public List<EvidenceDTO> getAnalysisEvidence(@PathParam("id") long analysisId) {
         if (!repository.canAccess(analysisId, em.find(User.class, currentUser.id()))) throw new ForbiddenException();
 
         return em.createQuery("""
@@ -60,7 +60,7 @@ public class AnalysisEndpoint {
     @GET
     @Path("/{id}/criteria_evidence")
     @Produces(MediaType.APPLICATION_JSON)
-    public List<CriteriaEvidenceDTO> getAnalysisCriteriaEvidence(@PathParam("id") int analysisId) {
+    public List<CriteriaEvidenceDTO> getAnalysisCriteriaEvidence(@PathParam("id") long analysisId) {
         if (!repository.canAccess(analysisId, em.find(User.class, currentUser.id()))) throw new ForbiddenException();
 
         return em.createQuery("""

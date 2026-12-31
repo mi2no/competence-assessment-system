@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import "./CoursesPage.css";
 
 import { apiFetch } from "./auth.ts";
@@ -54,17 +55,19 @@ export default function CoursesPage() {
             {result?.courses && result.courses.length > 0 && (
                 <ul className="course-list">
                     {result.courses.map(course => (
-                        <li key={course.id} className="course-card">
-                            <div className="course-card-top">
-                                <h2>{course.sourceId}</h2>
-                                <span className={`course-role course-role-${course.role.toLowerCase()}`}>
-                                    {ROLE_LABEL[course.role]}
-                                </span>
-                            </div>
-                            <div className="course-meta">
-                                <span>{course.taskCount} {course.taskCount === 1 ? "assignment" : "assignments"}</span>
-                                <span className="course-source">{course.source}</span>
-                            </div>
+                        <li key={course.id}>
+                            <Link to={`/course/${course.id}`} className="course-card">
+                                <div className="course-card-top">
+                                    <h2>{course.sourceId}</h2>
+                                    <span className={`course-role course-role-${course.role.toLowerCase()}`}>
+                                        {ROLE_LABEL[course.role]}
+                                    </span>
+                                </div>
+                                <div className="course-meta">
+                                    <span>{course.taskCount} {course.taskCount === 1 ? "assignment" : "assignments"}</span>
+                                    <span className="course-source">{course.source}</span>
+                                </div>
+                            </Link>
                         </li>
                     ))}
                 </ul>

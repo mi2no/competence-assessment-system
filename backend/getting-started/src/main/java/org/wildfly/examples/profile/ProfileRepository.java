@@ -24,7 +24,7 @@ public class ProfileRepository {
             LocalDateTime lastEvidence
     ) {}
 
-    public List<CompetenceProgress> competenceProgress(int userId) {
+    public List<CompetenceProgress> competenceProgress(long userId) {
         return em.createQuery("""     
             SELECT new org.wildfly.examples.profile.ProfileRepository$CompetenceProgress(
                     c.id, c.name, COUNT(distinct a.id), MIN(a.date), MAX(a.date)

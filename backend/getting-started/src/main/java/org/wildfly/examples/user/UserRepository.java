@@ -13,7 +13,7 @@ public class UserRepository {
     EntityManager em;
 
     /** The user with its source already loaded, so it can be used outside a transaction. */
-    public Optional<User> find(int id) {
+    public Optional<User> find(long id) {
         return em.createQuery("""
                 SELECT u FROM User u
                 JOIN FETCH u.sourceType

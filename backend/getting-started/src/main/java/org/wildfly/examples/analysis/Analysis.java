@@ -14,7 +14,7 @@ import java.util.List;
 public class Analysis {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private int id;
+    private long id;
 
     @NotBlank
     private String description; // TODO maybe rename to `observations`?
@@ -40,7 +40,7 @@ public class Analysis {
         this.artifact = artifact;
     }
 
-    public int getId() {
+    public long getId() {
         return id;
     }
 
@@ -60,7 +60,7 @@ public class Analysis {
         return evidenceList;
     }
 
-    public void setId(int id) {
+    public void setId(long id) {
         this.id = id;
     }
 

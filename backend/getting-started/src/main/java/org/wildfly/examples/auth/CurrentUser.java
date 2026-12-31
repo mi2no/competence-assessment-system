@@ -15,8 +15,8 @@ public class CurrentUser {
     JsonWebToken jwt;
 
     /** Internal id ({@code user.id}). */
-    public int id() {
-        return Integer.parseInt(jwt.getSubject());
+    public long id() {
+        return Long.parseLong(jwt.getSubject());
     }
 
     /** Login method the user came from (= source_type.name). */

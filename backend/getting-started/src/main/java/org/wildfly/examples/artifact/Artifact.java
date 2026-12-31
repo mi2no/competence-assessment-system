@@ -15,7 +15,7 @@ import java.util.UUID;
 public class Artifact {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    public int id;
+    public long id;
 
     @JsonFormat(shape = JsonFormat.Shape.STRING)
     public LocalDateTime date;
@@ -28,7 +28,7 @@ public class Artifact {
     public UUID uuid;
 
     @Column(name = "user_id")
-    public int userId;
+    public long userId;
 
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
@@ -37,7 +37,7 @@ public class Artifact {
 
     public Artifact() {}
 
-    public Artifact(int id, LocalDateTime date, String description, UUID uuid, int userId, Task task) {
+    public Artifact(long id, LocalDateTime date, String description, UUID uuid, long userId, Task task) {
         this.id = id;
         this.date = date;
         this.description = description;
@@ -46,7 +46,7 @@ public class Artifact {
         this.task = task;
     }
 
-    public int getId() {
+    public long getId() {
         return id;
     }
 
@@ -62,7 +62,7 @@ public class Artifact {
         return uuid;
     }
 
-    public int getUserId() {
+    public long getUserId() {
         return userId;
     }
 

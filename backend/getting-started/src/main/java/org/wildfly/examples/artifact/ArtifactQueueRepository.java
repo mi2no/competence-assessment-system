@@ -45,7 +45,7 @@ public class ArtifactQueueRepository {
     }
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)
-    public void finish(int id) {
+    public void finish(long id) {
         final ArtifactQueue queued = em.createQuery(
                 "SELECT q FROM ArtifactQueue q WHERE q.artifact_id = :id", ArtifactQueue.class
         ).setParameter("id", id).getSingleResultOrNull();
@@ -56,7 +56,7 @@ public class ArtifactQueueRepository {
     }
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)
-    public void fail(int id) {
+    public void fail(long id) {
         final ArtifactQueue queued = em.createQuery(
                 "SELECT q FROM ArtifactQueue q WHERE q.artifact_id = :id", ArtifactQueue.class
         ).setParameter("id", id).getSingleResultOrNull();

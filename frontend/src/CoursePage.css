@@ -1,0 +1,218 @@
+/* Shares .course-role, .course-source and .courses-state with CoursesPage.css */
+
+#course {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+
+    max-width: 1200px;
+    padding: 10px;
+
+    font-family: var(--plus-jakarta-sans);
+}
+
+.course-back {
+    align-self: flex-start;
+    font-size: 0.85rem;
+    color: var(--subtext0);
+    text-decoration: none;
+}
+
+.course-back:hover {
+    color: var(--text-h);
+}
+
+.course-header {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.course-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.course-title h1 {
+    margin: 0;
+    font-size: 1.6rem;
+    color: var(--text-h);
+    overflow-wrap: anywhere;
+}
+
+/* ---- stats ---- */
+
+.course-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+}
+
+.course-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    padding: 12px 16px;
+    background-color: var(--base);
+    border: solid 1px var(--crust);
+    border-radius: 10px;
+}
+
+.course-stat strong {
+    font-size: 1.5rem;
+    line-height: 1.1;
+    color: var(--text-h);
+    font-variant-numeric: tabular-nums;
+}
+
+.course-stat span {
+    font-size: 0.85rem;
+    color: var(--subtext0);
+}
+
+/* ---- layout ---- */
+
+.course-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+@media (max-width: 800px) {
+    .course-columns {
+        grid-template-columns: 1fr;
+    }
+}
+
+.course-column {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.course-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    padding: 16px 20px;
+    background-color: var(--base);
+    border: solid 1px var(--crust);
+    border-radius: 10px;
+}
+
+.course-section h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text-h);
+}
+
+.course-empty {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--subtext0);
+}
+
+.course-section ul {
+    display: flex;
+    flex-direction: column;
+
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.course-section li + li {
+    border-top: solid 1px var(--crust);
+}
+
+/* ---- assignments ---- */
+
+.course-task {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+
+    padding: 8px 6px;
+    margin: 0 -6px;
+    border-radius: 6px;
+
+    color: inherit;
+    text-decoration: none;
+}
+
+.course-task:hover {
+    background-color: var(--mantle);
+}
+
+.course-task-title {
+    font-weight: 600;
+    color: var(--text-h);
+}
+
+.course-task-due {
+    flex-shrink: 0;
+    font-size: 0.8rem;
+    color: var(--subtext0);
+    font-variant-numeric: tabular-nums;
+}
+
+.course-task-due.overdue {
+    color: var(--overlay0);
+}
+
+/* ---- criteria ---- */
+
+.course-criteria li {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 8px 0;
+}
+
+.criterion-grade {
+    flex-shrink: 0;
+    min-width: 2.5em;
+
+    font-weight: 700;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+}
+
+.criterion-text {
+    flex: 1;
+}
+
+.criterion-tag {
+    flex-shrink: 0;
+    padding: 1px 8px;
+
+    font-size: 0.7rem;
+    border-radius: 80px;
+    border: solid 1px var(--surface0);
+    color: var(--subtext1);
+}
+
+/* ---- members ---- */
+
+.course-members li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+}
+
+.member-nick {
+    overflow-wrap: anywhere;
+}
+
+.member-nick.missing {
+    color: var(--subtext0);
+    font-style: italic;
+}

@@ -9,7 +9,7 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "artifact_queue")
 public class ArtifactQueue {
     @Id
-    public int artifact_id;
+    public long artifact_id;
 
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @MapsId

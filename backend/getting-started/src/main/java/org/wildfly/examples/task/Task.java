@@ -15,7 +15,7 @@ import java.util.List;
 public class Task {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    public Integer id;
+    public Long id;
 
     @NotBlank
     public String title;
@@ -35,7 +35,7 @@ public class Task {
 
     @NotNull
     @Column(name = "teacher_id")
-    public Integer teacherId;
+    public Long teacherId;
 
     @JsonIgnore
     @ManyToOne
@@ -48,7 +48,7 @@ public class Task {
 
     public Task() {}
 
-    public Task(String title, String description, LocalDateTime creationDate, LocalDateTime dueDate, Integer teacherId, Course course) {
+    public Task(String title, String description, LocalDateTime creationDate, LocalDateTime dueDate, Long teacherId, Course course) {
         this.title = title;
         this.description = description;
         this.creationDate = creationDate;
@@ -57,7 +57,7 @@ public class Task {
         this.course = course;
     }
 
-    public Integer getId() {
+    public Long getId() {
         return id;
     }
 
@@ -77,7 +77,7 @@ public class Task {
         return dueDate;
     }
 
-    public Integer getTeacherId() {
+    public Long getTeacherId() {
         return teacherId;
     }
 

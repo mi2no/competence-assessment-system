@@ -165,7 +165,7 @@ public class CompetenceEndpoint {
     @GET
     @Path("/match")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response matchTask(@QueryParam("taskId") int taskId, @QueryParam("k") @DefaultValue("20") int k) {
+    public Response matchTask(@QueryParam("taskId") long taskId, @QueryParam("k") @DefaultValue("20") int k) {
         final Task task = em.find(Task.class, taskId);
         if (task == null) return Response.status(Response.Status.NOT_FOUND).build();
 

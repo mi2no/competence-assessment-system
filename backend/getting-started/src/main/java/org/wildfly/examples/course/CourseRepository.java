@@ -5,6 +5,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
 
+import java.util.Optional;
+
 @ApplicationScoped
 public class CourseRepository {
 
@@ -17,8 +19,19 @@ public class CourseRepository {
                 .setParameter("id", id).getSingleResultOrNull();
     }
 
+    /** The user's role in the course, or empty if the user is not a member (or the course does not exist). */
+    public Optional<CourseMember.Role> roleOf(long courseId, long userId) {
+        return em.createQuery("""
+                SELECT m.role FROM CourseMember m
+                WHERE m.course.id = :courseId AND m.user.id = :userId
+                """, CourseMember.Role.class)
+                .setParameter("courseId", courseId)
+                .setParameter("userId", userId)
+                .getResultStream().findFirst();
+    }
+
     /** Whether the user has the given role in the course. */
-    public boolean hasRole(long courseId, int userId, CourseMember.Role role) {
+    public boolean hasRole(long courseId, long userId, CourseMember.Role role) {
         return !em.createQuery("""
                 SELECT 1 FROM CourseMember m
                 WHERE m.course.id = :courseId AND m.user.id = :userId AND m.role = :role

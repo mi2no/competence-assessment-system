@@ -11,7 +11,7 @@ import org.wildfly.examples.artifact.Artifact;
 public class TaskQueue {
     @Id
     @Column(name = "task_id")
-    private int taskId;
+    private long taskId;
 
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @MapsId
@@ -35,7 +35,7 @@ public class TaskQueue {
         this.state = state;
     }
 
-    public int getTaskId() {
+    public long getTaskId() {
         return taskId;
     }
 

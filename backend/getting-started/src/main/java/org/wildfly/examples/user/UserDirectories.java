@@ -8,6 +8,7 @@ import jakarta.ws.rs.NotFoundException;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Registry of all {@link UserDirectory} beans, and the single entry point for
@@ -36,6 +37,17 @@ public class UserDirectories {
      * @throws NotFoundException (404) if the source has no data for this user
      */
     public UserInfo infoOf(User user) {
+        return find(user).orElseThrow(() -> new NotFoundException(
+                "Source '" + user.getSourceType().getName() + "' has no data for user " + user.getId()));
+    }
+
+    /**
+     * Like {@link #infoOf}, but empty when the source has no data for the user, e.g. in lists
+     * where one missing account should not fail the whole response.
+     *
+     * @throws IllegalStateException if no directory serves the user's source (a deployment error)
+     */
+    public Optional<UserInfo> find(User user) {
         final String source = user.getSourceType().getName();
         final UserDirectory directory = bySource.get(source);
 
@@ -43,7 +55,6 @@ public class UserDirectories {
             throw new IllegalStateException("No user directory for source '" + source + "'");
         }
 
-        return directory.find(user).orElseThrow(() ->
-                new NotFoundException("Source '" + source + "' has no data for user " + user.getId()));
+        return directory.find(user);
     }
 }

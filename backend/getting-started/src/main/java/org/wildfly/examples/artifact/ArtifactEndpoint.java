@@ -35,7 +35,7 @@ public class ArtifactEndpoint {
     @GET
     @Path("/{id}/state")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getState(@PathParam("id") int id) {
+    public Response getState(@PathParam("id") long id) {
         final ArtifactQueue entry = em.find(ArtifactQueue.class, id);
 
         return entry == null ?
@@ -77,7 +77,7 @@ public class ArtifactEndpoint {
     @GET
     @Path("{id}/analysis")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getAnalysis(@PathParam("id") int id) {
+    public Response getAnalysis(@PathParam("id") long id) {
         final Analysis analysis =
                 em.createQuery("SELECT a FROM Analysis a JOIN FETCH a.artifact WHERE a.artifact.id = :id", Analysis.class)
                         .setParameter("id", id).getSingleResultOrNull();

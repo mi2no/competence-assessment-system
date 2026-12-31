@@ -48,7 +48,7 @@ public class AuthEndpoint {
 
     public record TokenDTO(
             String token,
-            int userId,
+            long userId,
             @JsonFormat(shape = JsonFormat.Shape.STRING)
             Instant expiresAt
     ) {}
@@ -71,7 +71,7 @@ public class AuthEndpoint {
         return new TokenDTO(issued.token(), user.getId(), issued.expiresAt());
     }
 
-    public record MeDTO(int id, String nick) {}
+    public record MeDTO(long id, String nick) {}
 
     /** The logged-in user: id from the token, personal data from the user's source. */
     @GET

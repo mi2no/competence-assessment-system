@@ -22,7 +22,7 @@ public class ProfileEndpoint {
     @GET
     @Path("/{userId}/competencies")
     @Produces(MediaType.APPLICATION_JSON)
-    public List<ProfileRepository.CompetenceProgress> getUserCompetencies(@PathParam("userId") int userId) {
+    public List<ProfileRepository.CompetenceProgress> getUserCompetencies(@PathParam("userId") long userId) {
         return repo.competenceProgress(userId);
     }
 }

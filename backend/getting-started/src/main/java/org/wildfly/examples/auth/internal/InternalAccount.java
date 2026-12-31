@@ -12,7 +12,7 @@ import jakarta.persistence.*;
 public class InternalAccount {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private int id;
+    private long id;
 
     @Column(nullable = false, unique = true)
     private String nick;
@@ -22,7 +22,7 @@ public class InternalAccount {
 
     public InternalAccount() {}
 
-    public int getId() {
+    public long getId() {
         return id;
     }
 

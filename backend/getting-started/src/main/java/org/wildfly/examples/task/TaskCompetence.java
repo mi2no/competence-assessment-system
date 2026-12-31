@@ -13,7 +13,7 @@ public class TaskCompetence {
     public static class TaskCompetenceId implements Serializable {
 
         @Column(name = "task_id")
-        private Integer taskId;
+        private Long taskId;
 
         @Column(name = "competence_id")
         private Integer competenceId;

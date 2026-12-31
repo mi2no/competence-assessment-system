@@ -9,6 +9,7 @@ import TaskPage from "./TaskPage.tsx";
 import NewAssignmentPage from "./NewAssignmentPage.tsx";
 import ProfilePage from "./ProfilePage.tsx";
 import CoursesPage from "./CoursesPage.tsx";
+import CoursePage from "./CoursePage.tsx";
 
 import profile from './assets/profile.svg'
 import assignment from './assets/assignment.svg';
@@ -50,6 +51,7 @@ function Shell() {
           <Route path="/task/:id" element={<TaskPage />} />
           <Route path="/create" element={<NewAssignmentPage />} />
           <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/course/:id" element={<CoursePage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/profile/:userId" element={<ProfilePage />} />
         </Routes>

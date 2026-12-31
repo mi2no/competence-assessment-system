@@ -20,7 +20,7 @@ import java.util.Set;
 public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private int id;
+    private long id;
 
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -29,7 +29,7 @@ public class User {
 
     /** Identifier of the user inside its source. */
     @Column(name = "source_id", nullable = false)
-    private int sourceId;
+    private long sourceId;
 
     @JsonIgnore
     @OneToMany(mappedBy = "user")
@@ -46,12 +46,12 @@ public class User {
 
     public User() {}
 
-    public User(SourceType sourceType, int sourceId) {
+    public User(SourceType sourceType, long sourceId) {
         this.sourceType = sourceType;
         this.sourceId = sourceId;
     }
 
-    public int getId() {
+    public long getId() {
         return id;
     }
 
@@ -59,7 +59,7 @@ public class User {
         return sourceType;
     }
 
-    public int getSourceId() {
+    public long getSourceId() {
         return sourceId;
     }
 
