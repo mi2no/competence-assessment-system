@@ -40,4 +40,27 @@ public class AnalysisEndpoint {
                 .setParameter("id", id)
                 .getResultList();
     }
+
+    public record CriteriaEvidenceDTO (
+            String description,
+            boolean met,
+            long criteriaId,
+            String criterion
+    ) {}
+
+    @GET
+    @Path("/{id}/criteria_evidence")
+    @Produces(MediaType.APPLICATION_JSON)
+    public List<CriteriaEvidenceDTO> getAnalysisCriteriaEvidence(@PathParam("id") int id) {
+        return em.createQuery("""
+                SELECT new org.wildfly.examples.analysis.AnalysisEndpoint$CriteriaEvidenceDTO(
+                    ce.description, ce.met, c.id, c.criterion
+                )
+                FROM CriteriaEvidence ce
+                JOIN ce.criteria c
+                WHERE ce.analysis.id = :id
+                """, CriteriaEvidenceDTO.class)
+                .setParameter("id", id)
+                .getResultList();
+    }
 }
