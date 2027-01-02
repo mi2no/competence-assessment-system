@@ -233,3 +233,124 @@
     background-color: var(--accent);
     border-radius: 0 4px 4px 0;
 }
+
+/* ---- evidence of a competence ---- */
+
+.competence-toggle {
+    padding: 0;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    cursor: pointer;
+}
+
+.competence-toggle::before {
+    content: "▸";
+    display: inline-block;
+    width: 1.2em;
+    color: var(--subtext0);
+}
+
+.competence-toggle[aria-expanded="true"]::before {
+    content: "▾";
+}
+
+.evidence-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin: 0;
+    padding: 4px 0 8px 1.2em;
+    list-style: none;
+}
+
+.evidence-source {
+    color: var(--subtext0);
+    font-size: 0.8rem;
+}
+
+.evidence-list summary {
+    color: var(--subtext0);
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.evidence-list details ul {
+    margin: 4px 0 0;
+    padding-left: 1.4em;
+}
+
+/* ---- sharing ---- */
+
+.share-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.share-row input {
+    flex: 1;
+    min-width: 200px;
+    padding: 6px 10px;
+    font-family: var(--google-sans-code);
+    font-size: 0.8rem;
+    color: var(--text);
+    background-color: var(--mantle);
+    border: solid 1px var(--surface0);
+    border-radius: 6px;
+}
+
+.share-row a {
+    color: var(--accent);
+}
+
+.share-button {
+    align-self: flex-start;
+    padding: 6px 14px;
+    font: inherit;
+    font-size: 0.85rem;
+    color: var(--text-h);
+    background-color: var(--mantle);
+    border: solid 1px var(--surface0);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.share-button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.share-created {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 0.85rem;
+}
+
+.share-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.85rem;
+}
+
+/* page without the nav: take both columns of the #root grid */
+.shared-profile {
+    grid-column: 1 / -1;
+}
+
+.shared-profile #profile {
+    margin: 0 auto;
+}
+
+/* the only chart a visitor sees: do not stretch it over the whole page */
+.shared-profile .profile-charts {
+    max-width: 700px;
+}

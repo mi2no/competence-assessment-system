@@ -8,6 +8,8 @@ import Tasks from './tasks.tsx'
 import TaskPage from "./TaskPage.tsx";
 import NewAssignmentPage from "./NewAssignmentPage.tsx";
 import ProfilePage from "./ProfilePage.tsx";
+import SharedProfilePage from "./SharedProfilePage.tsx";
+import { SHARED_PROFILE_PATH } from "./profile.ts";
 import CoursesPage from "./CoursesPage.tsx";
 import CoursePage from "./CoursePage.tsx";
 
@@ -61,6 +63,9 @@ function Shell() {
 }
 
 function App() {
+  // for visitors without an account, so outside the login and the navigation
+  if (window.location.pathname === SHARED_PROFILE_PATH) return <SharedProfilePage />;
+
   return (
     <AuthProvider>
       <Shell />

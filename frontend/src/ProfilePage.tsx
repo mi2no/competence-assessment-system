@@ -1,32 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { PointerEvent } from "react";
 import { useParams } from "react-router-dom";
 
-import { apiFetch, useSession } from "./auth.ts";
+import { useSession } from "./auth.ts";
+import { getCompetenceProgress, getEvidence } from "./profile.ts";
+import type { CompetenceEvidence, CompetenceProgress } from "./profile.ts";
+import ShareProfile from "./ShareProfile.tsx";
 
 import './ProfilePage.css'
-
-
-export type CompetenceProgress = {
-    competenceId : number,
-    competenceName : string,
-    artifactCount : number,
-    firstEvidence : Date,
-    lastEvidence : Date
-}
-
-async function getCompetenceProgress(userId : number) {
-    const response = await apiFetch(`/api/profile/${userId}/competencies`);
-
-    if (!response.ok) throw new Error(`Fetch failed: ${response.status}`);
-
-    const rows = await response.json();
-    return rows.map((r : any) => ({
-        ...r,
-        firstEvidence : new Date(r.firstEvidence),
-        lastEvidence : new Date(r.lastEvidence)
-    }) as CompetenceProgress);
-}
 
 const dateFormat = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "short", year: "numeric" });
 const shortDateFormat = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "short" });
@@ -54,15 +35,14 @@ export default function ProfilePage() {
         return () => { cancelled = true; };
     }, [userId]);
 
+    const loadEvidence = useCallback((competenceId : number) => getEvidence(userId, competenceId), [userId]);
+
     const current = result?.userId === userId ? result : null;
     if (current?.error) return <p className="profile-state">Could not load profile: {current.error}</p>;
     if (!current?.rows) return <p className="profile-state">Loading profile…</p>;
     const rows = current.rows;
 
-    const totalConfirmations = rows.reduce((sum, r) => sum + r.artifactCount, 0);
-    const firstDate = rows.length
-        ? new Date(Math.min(...rows.map(r => r.firstEvidence.getTime())))
-        : null;
+    const own = userId === session.userId;
 
     return (
         <div id="profile">
@@ -71,6 +51,28 @@ export default function ProfilePage() {
                 <span className="profile-subtitle">User #{userId}</span>
             </header>
 
+            {own && <ShareProfile />}
+            {/* only the owner may read the evidence */}
+            <ProfileOverview key={userId} rows={rows} loadEvidence={own ? loadEvidence : undefined} showSampleCharts />
+        </div>
+    );
+}
+
+type LoadEvidence = (competenceId : number) => Promise<CompetenceEvidence[]>;
+
+/** The profile's contents, the same for its owner and for a visitor with a link. */
+export function ProfileOverview({ rows, loadEvidence, showSampleCharts = false } : {
+    rows : CompetenceProgress[],
+    loadEvidence? : LoadEvidence,     // without it competences cannot be expanded
+    showSampleCharts? : boolean       // charts with made-up data, never for visitors
+}) {
+    const totalConfirmations = rows.reduce((sum, r) => sum + r.artifactCount, 0);
+    const firstDate = rows.length
+        ? new Date(Math.min(...rows.map(r => r.firstEvidence.getTime())))
+        : null;
+
+    return (
+        <>
             <section className="profile-stats">
                 <StatTile label="Confirmed competences" value={rows.length} />
                 <StatTile label="Confirmations in total" value={totalConfirmations} />
@@ -91,25 +93,27 @@ export default function ProfilePage() {
                             <GrowthChart rows={rows} />
                         </article>
 
-                        <article className="profile-card">
-                            <h2>Competence range</h2>
-                            <p className="profile-caption">
-                                Distinct competences per area, scaled to the strongest area.
-                            </p>
-                            <RadarChart axes={SAMPLE_AXES} />
-                            <p className="profile-sample-note">
-                                Sample data — the ESCO area mapping is not implemented yet.
-                            </p>
-                        </article>
+                        {showSampleCharts && (
+                            <article className="profile-card">
+                                <h2>Competence range</h2>
+                                <p className="profile-caption">
+                                    Distinct competences per area, scaled to the strongest area.
+                                </p>
+                                <RadarChart axes={SAMPLE_AXES} />
+                                <p className="profile-sample-note">
+                                    Sample data — the ESCO area mapping is not implemented yet.
+                                </p>
+                            </article>
+                        )}
                     </section>
 
                     <section className="profile-card">
                         <h2>Competences</h2>
-                        <CompetenceTable rows={rows} />
+                        <CompetenceTable rows={rows} loadEvidence={loadEvidence} />
                     </section>
                 </>
             )}
-        </div>
+        </>
     );
 }
 
@@ -126,7 +130,8 @@ function StatTile({ label, value } : { label : string, value : string | number }
 /*  Table                                                           */
 /* ---------------------------------------------------------------- */
 
-function CompetenceTable({ rows } : { rows : CompetenceProgress[] }) {
+function CompetenceTable({ rows, loadEvidence } : { rows : CompetenceProgress[], loadEvidence? : LoadEvidence }) {
+    const [expanded, setExpanded] = useState<number | null>(null);
     const max = Math.max(...rows.map(r => r.artifactCount));
 
     return (
@@ -141,8 +146,16 @@ function CompetenceTable({ rows } : { rows : CompetenceProgress[] }) {
             </thead>
             <tbody>
                 {rows.map(r => (
-                    <tr key={r.competenceId}>
-                        <td>{r.competenceName}</td>
+                    <Fragment key={r.competenceId}>
+                    <tr>
+                        <td>
+                            {loadEvidence ? (
+                                <button className="competence-toggle" aria-expanded={expanded === r.competenceId}
+                                        onClick={() => setExpanded(e => e === r.competenceId ? null : r.competenceId)}>
+                                    {r.competenceName}
+                                </button>
+                            ) : r.competenceName}
+                        </td>
                         <td className="num">
                             <div className="count-cell">
                                 <span className="count-track">
@@ -154,9 +167,53 @@ function CompetenceTable({ rows } : { rows : CompetenceProgress[] }) {
                         <td>{dateFormat.format(r.firstEvidence)}</td>
                         <td>{dateFormat.format(r.lastEvidence)}</td>
                     </tr>
+                    {loadEvidence && expanded === r.competenceId && (
+                        <tr>
+                            <td colSpan={4}><EvidenceList competenceId={r.competenceId} load={loadEvidence} /></td>
+                        </tr>
+                    )}
+                    </Fragment>
                 ))}
             </tbody>
         </table>
+    );
+}
+
+/** Justifications of one competence, each with the solution it comes from. */
+function EvidenceList({ competenceId, load } : { competenceId : number, load : LoadEvidence }) {
+    const [evidence, setEvidence] = useState<CompetenceEvidence[] | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        load(competenceId)
+            .then(e => { if (!cancelled) setEvidence(e); })
+            .catch(e => { if (!cancelled) setError(String(e.message ?? e)); });
+        return () => { cancelled = true; };
+    }, [competenceId, load]);
+
+    if (error) return <p className="profile-caption">Could not load evidence: {error}</p>;
+    if (!evidence) return <p className="profile-caption">Loading evidence…</p>;
+
+    return (
+        <ul className="evidence-list">
+            {evidence.map(e => (
+                <li key={e.id}>
+                    <p>{e.description}</p>
+                    <p className="evidence-source">
+                        {e.taskTitle ?? "Personal project"} &middot; {dateFormat.format(e.date)}
+                    </p>
+                    <details>
+                        <summary>About this solution</summary>
+                        <ul>
+                            {e.solutionDescription.split("\n").filter(line => line.trim()).map((line, i) => (
+                                <li key={i}>{line}</li>
+                            ))}
+                        </ul>
+                    </details>
+                </li>
+            ))}
+        </ul>
     );
 }
 

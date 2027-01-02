@@ -39,4 +39,36 @@ public class ProfileRepository {
         """, CompetenceProgress.class)
                 .setParameter("userId", userId).getResultList();
     }
+
+    /**
+     * Why a competence was confirmed in one solution.
+     *
+     * @param taskTitle null for a personal project
+     * @param solutionDescription what the solution does, one observation per line
+     */
+    public record CompetenceEvidence (
+            long id,
+            String description,
+            String taskTitle,
+            @JsonFormat(shape = JsonFormat.Shape.STRING)
+            LocalDateTime date,
+            String solutionDescription
+    ) {}
+
+    /** Evidence of one competence in the user's solutions, newest first. */
+    public List<CompetenceEvidence> evidence(long userId, int competenceId) {
+        return em.createQuery("""
+            SELECT new org.wildfly.examples.profile.ProfileRepository$CompetenceEvidence(
+                    e.id, e.description, t.title, a.date, an.description
+            )
+            FROM Evidence e
+            JOIN e.analysis an
+            JOIN an.artifact a
+            LEFT JOIN a.task t
+            WHERE a.userId = :userId AND e.competence.id = :competenceId
+            ORDER BY a.date DESC, e.id
+        """, CompetenceEvidence.class)
+                .setParameter("userId", userId)
+                .setParameter("competenceId", competenceId).getResultList();
+    }
 }
